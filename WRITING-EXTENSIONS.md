@@ -130,7 +130,7 @@ module.exports = {
 - `send(channel, payload)`: event to the window (`ext.on(channel, cb)`).
 - `storage.get(key, fallback)`, `storage.set(key, value)`, `storage.keys()`: JSON saved in
   `<data>/extension-data/<id>/storage.json`. `set(key, null)` removes the key.
-- `agents.list(cwd?)`, `agents.get(id)`: `{ id, name, cwd, running, provider }`.
+- `agents.list(cwd?)`, `agents.get(id)`: `{ id, name, cwd, running, provider, task }` (`task`: the current task, newer apps).
 - `agents.ask(agentId, prompt, { signal })`: sends the prompt to the agent as a request from you
   (starts it if it is out) and resolves when it finishes with `{ output }` (its last message) or
   `{ error, output }` (`noAgent`, `busy`, `waiting`, `stopped`, `cancelled`, `folderMissing`,
@@ -145,6 +145,9 @@ module.exports = {
 - `agents.state(id)`: `{ running, ready, leaving, free }`. `free` is true when the app can hand it
   something (no request going, no question for you open, nothing being typed in its terminal).
 - `agents.lastReply(id)`: the agent's last answer in its conversation.
+- `agents.setTask(id, { text, url })`: sets the current task shown under the agent's name, like
+  the `set_current_task` tool; `null` clears it. Returns the task kept. Newer apps only: check
+  `ctx.agents.setTask` first. `agents.get(id).task` is the current one (`{ text, url }` or null).
 - `agents.onDelegate(fn)`: an agent passed a task to another with `send_task`. `fn({ sender,
   target, task })` returns a `meta` to follow that run (it shows up in `run` events) or null.
 - `me()`: `{ name }` of the person using the app.
@@ -319,7 +322,8 @@ and a `side-item-label` and `side-item-count` inside.
   one office should use these instead of a side bar with the offices; check
   `typeof offices.current === 'function'` to keep working on older apps.
 - `agents.list(cwd?)`, `agents.get(id)`: `{ id, name, cwd, running, status, avatar, profession,
-  appearance, doing, approval, stuck }`. `status` is `working`, `idle`, `calling` or `away`;
+  appearance, doing, task, approval, stuck }`. `task` is the current task under its name (`{ text,
+  url }` or null, newer apps). `status` is `working`, `idle`, `calling` or `away`;
   `avatar` is an image URL; `doing` is what it is doing now; `approval` is true while it waits for
   a permission. `agents.active()` is the agent whose conversation is open (or null);
   `agents.open(id)` opens the conversation. `agents.answer(id, allow)` answers a permission request

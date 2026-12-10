@@ -28,6 +28,9 @@ MiniOffice.extension((ext) => {
   const filters = new Map(); // cwd -> ids of the rows picked in the filter (empty = all)
   const collapsed = new Set(); // "cwd\0person" of the rows closed on the board
   let addTo = ''; // who gets the next card added on the board ('' = Backlog)
+  let addDraft = ''; // the text in the new task box
+  let addCaret = null; // [start, end] while the box has the focus (the app empties the screen
+  // before painting it again, so the old box cant be asked)
   // Scroll of the board's lists, kept while you scroll: the app empties the screen before
   // painting it again, so it can't be read from the old one. cwd -> Map(list key -> scrollTop)
   const scrolls = new Map();
@@ -123,11 +126,19 @@ MiniOffice.extension((ext) => {
   }
 
   // Something changed outside: the screen paints again, unless a card is being dragged or renamed.
+  // On the board of the same office with the same people, only the Backlog and the rows paint
+  // again (the bar, with the box being typed in and the open filter, stays as it is).
   function refresh() {
     ext.side.rerender();
     if (!isShown()) return;
     if (draggingCard || body.querySelector('.card-edit')) return;
     if (mode === 'settings' && body.contains(document.activeElement) && document.activeElement.matches('input, textarea')) return;
+    const board = body.querySelector('#board');
+    const cwd = pickOffice();
+    if (mode === 'board' && board && board.dataset.cwd === cwd) {
+      const people = peopleOf(cwd);
+      if (board.dataset.people === people.map((p) => p.id).join(',')) return paintMain(cwd, board.querySelector('#board-columns'), people);
+    }
     ext.view.rerender();
   }
 
@@ -197,6 +208,7 @@ MiniOffice.extension((ext) => {
     const office = ext.offices.get(cwd);
     const root = el('div');
     root.id = 'board';
+    root.dataset.cwd = cwd;
     const head = el('div', 'board-head');
     const title = el('h2', '', office.name);
     title.id = 'board-title';
@@ -207,23 +219,33 @@ MiniOffice.extension((ext) => {
     head.append(title, where, el('span', 'spacer'), gear);
 
     const people = peopleOf(cwd);
+    root.dataset.people = people.map((p) => p.id).join(',');
     if (!filters.has(cwd)) filters.set(cwd, new Set());
     const picked = filters.get(cwd);
     for (const id of picked) if (!people.some((c) => c.id === id)) picked.delete(id); // left the office
     if (addTo && !people.some((p) => p.id === addTo)) addTo = '';
 
-    // The bar: the filter, and the new task box with who gets it.
+    // The bar: the filter, and the new task box with who gets it. The text being typed is kept
+    // in addDraft, so even a full repaint (an agent hired, another office) doesnt lose it.
     const bar = el('div', 'board-bar');
     const filterEl = el('div');
     filterEl.id = 'board-filter';
     renderFilter(filterEl, cwd, people, picked);
-    const hadFocus = document.activeElement?.id === 'board-add';
     const add = el('input');
     add.id = 'board-add';
     add.type = 'text';
     add.maxLength = 300;
     add.autocomplete = 'off';
     add.placeholder = t('board.add');
+    add.value = addDraft;
+    const keepCaret = () => (addCaret = [add.selectionStart, add.selectionEnd]);
+    add.addEventListener('input', () => {
+      addDraft = add.value;
+      keepCaret();
+    });
+    for (const type of ['focus', 'keyup', 'click', 'select']) add.addEventListener(type, keepCaret);
+    // A blur because the box left the screen (a repaint) keeps the focus for the new box.
+    add.addEventListener('blur', () => setTimeout(() => add.isConnected && (addCaret = null)));
     const assign = el('select');
     assign.id = 'board-add-to';
     assign.title = t('board.addToHint');
@@ -239,14 +261,45 @@ MiniOffice.extension((ext) => {
       const text = add.value.trim();
       if (!text) return;
       add.value = '';
+      addDraft = '';
       const column = addTo || 'todo';
       await boardDo(cwd, ext.invoke('add', cwd, text, { column }));
       const list = body?.querySelector(column === 'todo' ? '[data-column="todo"] .cards' : `[data-column="${CSS.escape(column)}"][data-stage="todo"] .cards`);
       if (list) list.scrollTop = list.scrollHeight;
-      body?.querySelector('#board-add')?.focus();
     });
     bar.append(filterEl, add, assign);
 
+    const main = el('div');
+    main.id = 'board-columns';
+    // scroll doesnt bubble: listen while it goes down. Kept per office (see scrolls).
+    main.addEventListener(
+      'scroll',
+      (ev) => {
+        if (ev.target.id === 'board-lanes' || ev.target.classList?.contains('cards')) scrollsOf(cwd).set(scrollKey(ev.target), ev.target.scrollTop);
+      },
+      true,
+    );
+    root.append(head, bar, main);
+    container.replaceChildren(root);
+    paintMain(cwd, main, people);
+    if (addCaret) {
+      const caret = addCaret;
+      add.focus();
+      add.setSelectionRange(...caret);
+    }
+  }
+
+  const scrollsOf = (cwd) => {
+    if (!scrolls.has(cwd)) scrolls.set(cwd, new Map());
+    return scrolls.get(cwd);
+  };
+  const cellKey = (cell) => `${cell.dataset.column}\0${cell.dataset.stage || ''}\0${cell.dataset.owner || ''}`;
+  const scrollKey = (node) => (node.id === 'board-lanes' ? 'lanes' : cellKey(node.parentElement));
+
+  // The Backlog and the rows. A change on the board or in the agents paints only this part, so
+  // the box where a task is being typed is never rebuilt.
+  function paintMain(cwd, main, people = peopleOf(cwd)) {
+    const picked = filters.get(cwd) || new Set();
     // A card of an agent who left is in the Backlog; a finished one, in the row of who did it
     // (yours when that person is not here anymore). The filter only hides rows.
     const known = new Set(people.map((p) => p.id));
@@ -257,12 +310,6 @@ MiniOffice.extension((ext) => {
     const cards = cardsOf(cwd);
     const visible = people.filter((p) => !picked.size || picked.has(p.id));
 
-    if (!scrolls.has(cwd)) scrolls.set(cwd, new Map());
-    const scroll = scrolls.get(cwd);
-    const scrollKey = (node) => (node.id === 'board-lanes' ? 'lanes' : cellKey(node.parentElement));
-
-    const main = el('div');
-    main.id = 'board-columns';
     const backlogCards = cards.filter((card) => ownerOf(card) === null);
     const backlog = renderCell(cwd, { column: 'todo' }, backlogCards, null, 'board-column board-backlog');
     const backlogHead = el('header');
@@ -274,25 +321,38 @@ MiniOffice.extension((ext) => {
     const lanes = el('div');
     lanes.id = 'board-lanes';
     lanes.append(...visible.map((person) => renderLane(cwd, person, cards.filter((card) => ownerOf(card) === person.id))));
-    main.append(backlog, lanes);
-
-    root.append(head, bar, main);
-    container.replaceChildren(root);
+    main.replaceChildren(backlog, lanes);
+    const scroll = scrollsOf(cwd);
     for (const node of [lanes, ...main.querySelectorAll('.cards')]) node.scrollTop = scroll.get(scrollKey(node)) || 0;
-    // scroll doesnt bubble: listen while it goes down.
-    main.addEventListener(
-      'scroll',
-      (ev) => {
-        if (ev.target.id === 'board-lanes' || ev.target.classList?.contains('cards')) scroll.set(scrollKey(ev.target), ev.target.scrollTop);
-      },
-      true,
-    );
-    if (hadFocus) add.focus();
   }
 
-  const cellKey = (cell) => `${cell.dataset.column}\0${cell.dataset.stage || ''}\0${cell.dataset.owner || ''}`;
+  const BUSY = new Set(['queued', 'running', 'waiting']);
 
-  // A person's row: the name (click closes or opens it) and the four cells.
+  // The card the agent is on now: the one whose run is going, else the last one it took
+  // (activeAt) while it is working. Null when it is not working on a card of the board.
+  function nowCard(agent, inProgress) {
+    const running = inProgress.find((c) => BUSY.has(c.run?.state));
+    if (running) return running;
+    if (!agent || (agent.status !== 'working' && agent.status !== 'calling')) return null;
+    return inProgress.filter((c) => c.activeAt).sort((a, b) => b.activeAt.localeCompare(a.activeAt))[0] || null;
+  }
+
+  // What the agent is doing, live: a status dot, what it is doing now and its current task.
+  function laneLive(agent) {
+    const box = el('span', 'lane-live');
+    const status = agent.status || 'away';
+    const dot = el('span', `lane-dot ${status}`);
+    box.append(dot, el('span', `lane-status ${status}`, t(`board.agent.${status}`)));
+    if (agent.doing) box.append(el('span', 'lane-doing', agent.doing));
+    if (agent.task?.text) box.append(el('span', 'lane-task', `📌 ${agent.task.text}`));
+    box.title = [t(`board.agent.${status}`), agent.doing, agent.task?.text].filter(Boolean).join(' · ');
+    return box;
+  }
+
+  const DONE_SHOWN = 5;
+  const doneOpen = new Set(); // "cwd\0person" of the Done cells showing every card
+
+  // A person's row: the name (click closes or opens it), what the agent is doing, and the cells.
   function renderLane(cwd, { id, title, agent, role, avatar }, cards) {
     const key = `${cwd}\0${id}`;
     const closed = collapsed.has(key);
@@ -314,6 +374,8 @@ MiniOffice.extension((ext) => {
       roleEl.title = role;
       label.append(roleEl);
     }
+    head.append(label);
+    if (agent) head.append(laneLive(agent));
     const byStage = Object.fromEntries(STAGES.map((stage) => [stage, cards.filter((card) => stageOf(card) === stage)]));
     // Closed, the row still says how many cards it has in each column.
     const counts = el('span', 'lane-counts');
@@ -323,34 +385,47 @@ MiniOffice.extension((ext) => {
         counts.append(el('span', `lane-count stage-${stage}`, `${t(`board.stage.${stage}`)} · ${byStage[stage].length}`));
       }
     } else counts.append(el('span', 'column-count', String(cards.length)));
-    head.append(label, counts);
+    head.append(counts);
     lane.append(head);
     if (closed) return lane;
+    const now = agent ? nowCard(agent, byStage.in_progress) : null;
     const cells = el('div', 'lane-cells');
-    cells.append(
-      ...STAGES.map((stage) =>
-        {
-          const cell = renderCell(cwd, stage === 'done' ? { column: 'done', owner: id } : { column: id, stage }, byStage[stage], agent, `lane-cell stage-${stage}`);
-          const cellHead = el('div', 'lane-cell-head');
-          cellHead.append(el('span', 'lane-cell-name', t(`board.stage.${stage}`)), el('span', 'lane-cell-count', String(byStage[stage].length)));
-          cell.prepend(cellHead);
-          return cell;
-        },
-      ),
-    );
+    for (const stage of STAGES) {
+      let shown = byStage[stage];
+      let more = null;
+      if (stage === 'done') {
+        // The latest first; only a few unless opened.
+        shown = [...shown].sort((a, b) => (b.doneAt || '').localeCompare(a.doneAt || ''));
+        if (shown.length > DONE_SHOWN) {
+          const open = doneOpen.has(key);
+          const hidden = shown.length - DONE_SHOWN;
+          if (!open) shown = shown.slice(0, DONE_SHOWN);
+          more = button('link done-more', open ? t('board.doneLess') : t('board.doneMore', { n: hidden }), () => {
+            if (!doneOpen.delete(key)) doneOpen.add(key);
+            refresh();
+          });
+        }
+      }
+      const cell = renderCell(cwd, stage === 'done' ? { column: 'done', owner: id } : { column: id, stage }, shown, agent, `lane-cell stage-${stage}`, now?.id);
+      const cellHead = el('div', 'lane-cell-head');
+      cellHead.append(el('span', 'lane-cell-name', t(`board.stage.${stage}`)), el('span', 'lane-cell-count', String(byStage[stage].length)));
+      cell.prepend(cellHead);
+      if (more) cell.append(more);
+      cells.append(cell);
+    }
     lane.append(cells);
     return lane;
   }
 
   // A place cards can be dropped in: the Backlog, or one cell of a person's row.
-  // where: { column, stage?, owner? } (owner: whose Done).
-  function renderCell(cwd, where, cards, agent, className) {
+  // where: { column, stage?, owner? } (owner: whose Done). nowId: the card the agent is on.
+  function renderCell(cwd, where, cards, agent, className, nowId = null) {
     const cell = el('div', className);
     cell.dataset.column = where.column;
     if (where.stage) cell.dataset.stage = where.stage;
     if (where.owner) cell.dataset.owner = where.owner;
     const list = el('div', 'cards');
-    list.append(...cards.map((card) => renderCard(cwd, card, card.column === 'done' ? null : agent)));
+    list.append(...cards.map((card) => renderCard(cwd, card, card.column === 'done' ? null : agent, card.id === nowId)));
     cell.append(list);
     setupColumnDrop(cwd, cell, list, where);
     return cell;
@@ -360,9 +435,10 @@ MiniOffice.extension((ext) => {
   const CARD_CLICK_MS = 250;
   let cardClickTimer = null;
 
-  function renderCard(cwd, card, agent) {
+  function renderCard(cwd, card, agent, now = false) {
     const isStarting = starting.has(card.id);
-    const node = el('div', 'card');
+    const node = el('div', `card${now ? ' now' : ''}`);
+    if (now) node.append(el('span', 'card-now', `● ${t('board.now')}`));
     node.draggable = !isStarting;
     node.dataset.id = card.id;
     node.title = card.jira ? t('jira.cardHint') : t('board.editHint');
@@ -383,8 +459,9 @@ MiniOffice.extension((ext) => {
     if (card.handoff?.length || card.handoffNote) node.append(renderCardHandoff(card));
     if (card.recurrence) node.append(renderCardRepeat(card, agent));
     if (card.trigger) node.append(renderCardTrigger(card, agent));
-    if (agent) node.append(renderCardStart(cwd, card, agent));
-    else if (card.run) node.append(renderCardRun(card));
+    const startPart = agent ? renderCardStart(cwd, card, agent) : null;
+    if (startPart) node.append(startPart);
+    else if (card.run && !agent) node.append(renderCardRun(card));
     if ((card.recurrence || card.trigger) && card.run && agent) node.append(renderCardRun(card));
 
     const ignoresClick = (ev) => isStarting || ev.target.closest('button, a, .card-edit');
@@ -517,6 +594,13 @@ MiniOffice.extension((ext) => {
 
   function renderCardStart(cwd, card, agent) {
     if (card.run && !card.recurrence && !card.trigger) return renderCardRun(card);
+    // Taken by the agent itself (move_task): it is already on it, Start would send it again.
+    if (stageOf(card) !== 'todo' && !card.startedAt && !card.recurrence && !card.trigger) {
+      if (!card.activeAt) return null;
+      const taken = el('span', 'card-started', `▶ ${t('board.taken')}`);
+      taken.title = t('board.startedWhen', { when: ext.ui.when(card.activeAt) });
+      return taken;
+    }
     if (card.startedAt && !card.recurrence) {
       const done = el('span', 'card-started', `▶ ${t('board.started')}`);
       done.title = t('board.startedWhen', { when: ext.ui.when(card.startedAt) });
@@ -682,6 +766,10 @@ MiniOffice.extension((ext) => {
       </div>
       <label for="c-name" class="c-name-label"></label>
       <textarea id="c-name" rows="2" maxlength="300"></textarea>
+      <div class="c-place">
+        <div><label for="c-owner" class="c-owner-label"></label><select id="c-owner"></select></div>
+        <div><label for="c-stage" class="c-stage-label"></label><select id="c-stage"></select></div>
+      </div>
       <label for="c-details" class="c-details-label"></label>
       <textarea id="c-details" maxlength="100000"></textarea>
       <p class="hint c-details-hint"></p>
@@ -733,12 +821,16 @@ MiniOffice.extension((ext) => {
   const cJiraLink = q('.c-jira-link');
   const cExtras = q('.c-extras');
   const cSave = q('.c-save');
+  const cOwner = q('#c-owner');
+  const cStage = q('#c-stage');
 
   function labelModal() {
     const set = (sel, key, app = false) => (q(sel).textContent = app ? appT(key) : t(key));
     set('.c-title', 'board.detailsTitle');
     set('.c-jira-hint', 'jira.readOnlyHint');
     set('.c-name-label', 'board.cardName');
+    set('.c-owner-label', 'board.assignedTo');
+    set('.c-stage-label', 'board.status');
     set('.c-details-label', 'board.details');
     cDetails.placeholder = t('board.detailsPlaceholder');
     set('.c-details-hint', 'board.detailsHint');
@@ -770,7 +862,35 @@ MiniOffice.extension((ext) => {
   const UNIT_MS = { minutes: 60000, hours: 3600000, days: 86400000, weeks: 604800000 };
   // Format of <input type="datetime-local">, in local time.
   const localInput = (ms) => new Date(ms - new Date(ms).getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-  const repeatSnapshot = () => JSON.stringify([cRepeat.checked, cEvery.value, cUnit.value, cNext.value, cTrigger.value, draftHandoff]);
+  const repeatSnapshot = () => JSON.stringify([cRepeat.checked, cEvery.value, cUnit.value, cNext.value, cTrigger.value, draftHandoff, cOwner.value, cStage.value]);
+
+  // Who has the card and its column: '' = Backlog (no column to pick).
+  function fillPlace(cwd, card) {
+    const people = peopleOf(cwd);
+    cOwner.replaceChildren(new Option(t('board.backlog'), ''), ...people.map((p) => new Option(p.agent ? p.title : meName(), p.id)));
+    cStage.replaceChildren(...STAGES.map((stage) => new Option(t(`board.stage.${stage}`), stage)));
+    const known = new Set(people.map((p) => p.id));
+    const owner = card.column === 'done' ? (known.has(card.doneBy) ? card.doneBy : 'me') : known.has(card.column) ? card.column : '';
+    cOwner.value = owner;
+    cStage.value = owner ? stageOf(card) : 'todo';
+    // A Jira card moves on the board only (dragging), like before.
+    cOwner.disabled = !!card.jira;
+    cStage.disabled = !owner || !!card.jira;
+  }
+  cOwner.addEventListener('change', () => {
+    cStage.disabled = !cOwner.value;
+    if (!cOwner.value) cStage.value = 'todo';
+  });
+
+  // The move the form asks for, or null when the card stays where it is.
+  function placeMove(card) {
+    const owner = cOwner.value;
+    const stage = cStage.value;
+    if (owner === openedCard.owner && stage === openedCard.stage) return null;
+    if (!owner) return ['todo', {}];
+    if (stage === 'done') return ['done', { doneBy: owner }];
+    return [owner, { stage }];
+  }
 
   function suggestNext() {
     const every = Number(cEvery.value);
@@ -840,7 +960,8 @@ MiniOffice.extension((ext) => {
     cDetails.readOnly = fromJira;
     cExtras.hidden = fromJira;
     cSave.hidden = fromJira;
-    openedCard = { cwd, id: card.id, title: card.title, details, recurrence: rec, repeat: repeatSnapshot(), nextInput: cNext.value };
+    fillPlace(cwd, card);
+    openedCard = { cwd, id: card.id, title: card.title, details, recurrence: rec, owner: cOwner.value, stage: cStage.value, repeat: repeatSnapshot(), nextInput: cNext.value };
     renderHandoff();
     modal.classList.remove('hidden');
     cDetails.focus();
@@ -865,13 +986,15 @@ MiniOffice.extension((ext) => {
     if (!title) return cName.focus();
     const { cwd, id } = openedCard;
     try {
-      const cards = await ext.invoke('save', cwd, id, {
+      const move = placeMove();
+      let cards = await ext.invoke('save', cwd, id, {
         title,
         details: cDetails.value,
         recurrence: formRecurrence(),
         trigger: cTrigger.value ? { type: cTrigger.value } : null,
         handoff: draftHandoff,
       });
+      if (move) cards = await ext.invoke('move', cwd, id, move[0], undefined, move[1]);
       setBoard(cwd, cards);
       hideCardForm();
       refresh();
@@ -1042,6 +1165,7 @@ MiniOffice.extension((ext) => {
     },
     leave() {
       body = null;
+      addCaret = null; // back on the board later, the box doesnt take the focus
       filterOpen = false;
       mode = 'board';
     },

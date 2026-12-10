@@ -773,3 +773,108 @@
 .board-column .column-count {
   margin-left: auto;
 }
+
+/* ---------- What the agent is doing, in its row's header ---------- */
+
+.lane-live {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: 12px;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.lane-dot {
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.lane-dot.working {
+  background: #79a8d9;
+  box-shadow: 0 0 0 3px rgba(121, 168, 217, 0.18);
+}
+
+.lane-dot.idle {
+  background: var(--ok);
+}
+
+.lane-dot.calling {
+  background: var(--accent);
+  box-shadow: 0 0 0 3px rgba(217, 119, 87, 0.2);
+}
+
+.lane-dot.away {
+  background: transparent;
+  border: 1px solid var(--muted);
+}
+
+.lane-status {
+  flex-shrink: 0;
+}
+
+.lane-status.working {
+  color: #79a8d9;
+}
+
+.lane-status.calling {
+  color: var(--accent);
+}
+
+.lane-doing,
+.lane-task {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lane-task {
+  flex-shrink: 1;
+  padding: 1px 8px;
+  border-radius: 9px;
+  background: var(--hover);
+  color: var(--text);
+}
+
+.lane-counts {
+  flex-shrink: 0;
+}
+
+/* The card the agent is on now. */
+.card.now {
+  border-color: #79a8d9;
+  box-shadow: 0 0 0 1px rgba(121, 168, 217, 0.35);
+}
+
+.card-now {
+  display: block;
+  margin-bottom: 4px;
+  color: #79a8d9;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.done-more {
+  align-self: flex-start;
+  margin: -40px 8px 8px;
+  font-size: 12px;
+}
+
+/* Card dialog: who has it and its column. */
+#card-form .c-place {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+#card-form .c-place select {
+  width: 100%;
+}

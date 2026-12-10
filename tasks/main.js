@@ -70,6 +70,21 @@ function activate(ctx) {
   const boards = repairBoards(store.load(), isAgentOf);
   // Boards from before the rows had cells: each card gets the cell its run puts it in.
   for (const cards of Object.values(boards)) for (const card of cards) if (isOwnerColumn(card.column) && !STAGES.includes(card.stage)) card.stage = statusOf(card);
+  // The app follows runs in memory: one that started before this app session (the app closed
+  // or updated in the middle) will never get its end, so it shows as stopped instead of
+  // working forever. A run of this session (the extension reloaded) keeps going.
+  {
+    const appStarted = Date.now() - process.uptime() * 1000;
+    for (const [cwd, cards] of Object.entries(boards)) {
+      let changed = false;
+      for (const card of cards) {
+        if (!BUSY_RUN.has(card.run?.state) || new Date(card.run.at).getTime() >= appStarted) continue;
+        card.run = { ...card.run, state: 'stopped', at: new Date().toISOString() };
+        changed = true;
+      }
+      if (changed) store.save(cwd, cards);
+    }
+  }
   let jiraConnData = loadJiraConn();
 
   // The app kept the boards, the office settings and the Jira connection before this
@@ -222,6 +237,7 @@ function activate(ctx) {
     if (!card || !validColumn) return cards;
     const from = card.column;
     const fromStage = statusOf(card);
+    const wasWorking = fromStage === 'in_progress';
     if (card.column !== column) {
       delete card.startedAt; // in the new column it was not started yet
       delete card.handoffNote; // the pending hand-off was for whoever had it before
@@ -249,6 +265,11 @@ function activate(ctx) {
       card.stage = next;
     }
     card.column = column;
+    // Out of In progress: nobody is on it now.
+    if (wasWorking && statusOf(card) !== 'in_progress') {
+      releaseCard(card, from);
+      delete card.activeAt;
+    }
     const rest = cards.filter((c) => c !== card);
     const at = rest.findIndex((c) => c.id === beforeId);
     rest.splice(at < 0 ? rest.length : at, 0, card);
@@ -258,7 +279,34 @@ function activate(ctx) {
     return saved;
   }
 
+  // ---------- The card an agent is on now ----------
+  // activeAt: when the agent took it (started from the board, or moved to In progress by the
+  // agent itself). The board marks the latest one as "now", and the agent's current task (the
+  // line under its name) shows the card. It is cleared when the card leaves In progress, only
+  // if it still shows this card (the agent may have set another one).
+
+  const taskText = (title) => title.slice(0, 60).trim();
+
+  function takeCard(card, agentId) {
+    card.activeAt = new Date().toISOString();
+    if (ctx.agents.get(agentId)) ctx.agents.setTask?.(agentId, { text: taskText(card.title) });
+  }
+
+  // The agent's current task goes back to the other card it took last, if there is one.
+  function releaseCard(card, agentId) {
+    if (!isOwnerColumn(agentId) || agentId === 'me') return;
+    const shown = ctx.agents.get(agentId)?.task;
+    if (!shown || shown.url || shown.text !== taskText(card.title)) return;
+    const cwd = ctx.agents.get(agentId)?.cwd;
+    const other = cardsOf(cwd)
+      .filter((c) => c !== card && c.column === agentId && c.activeAt && statusOf(c) === 'in_progress')
+      .sort((a, b) => b.activeAt.localeCompare(a.activeAt))[0];
+    ctx.agents.setTask?.(agentId, other ? { text: taskText(other.title) } : null);
+  }
+
   function deleteCard(cwd, id) {
+    const gone = findCard(cwd, id);
+    if (gone && statusOf(gone) === 'in_progress') releaseCard(gone, gone.column);
     const cards = saveBoard(cwd, cardsOf(cwd).filter((c) => c.id !== id));
     store.writeDetails(id, '');
     return cards;
@@ -315,9 +363,15 @@ function activate(ctx) {
   function setCardRun(cwd, cardId, state, extra = {}) {
     const card = findCard(cwd, cardId);
     if (!card) return;
+    const wasWorking = statusOf(card) === 'in_progress';
     card.run = { ...extra, state, at: new Date().toISOString() };
     const stage = stageForRun(card, state);
     if (stage) card.stage = stage;
+    if (state === 'running' && isOwnerColumn(card.column) && card.column !== 'me' && !card.activeAt) takeCard(card, card.column);
+    if (wasWorking && statusOf(card) !== 'in_progress') {
+      releaseCard(card, card.column);
+      delete card.activeAt;
+    }
     touch(cwd);
   }
 
@@ -358,6 +412,7 @@ function activate(ctx) {
       store.writeDetails(card.id, task);
       card.hasDetails = true;
     }
+    takeCard(card, target.id);
     saveBoard(target.cwd, [...cardsOf(target.cwd), card]);
     pushBoard(target.cwd);
     return { cwd: target.cwd, cardId: card.id, delegated: true };
@@ -830,6 +885,7 @@ function activate(ctx) {
           createdAt: card.createdAt || null,
           startedAt: card.startedAt || null,
           ...(card.doneAt ? { doneAt: card.doneAt } : {}),
+          ...(card.activeAt && statusOf(card) === 'in_progress' ? { takenAt: card.activeAt } : {}),
           ...(card.run ? { run: card.run.state } : {}),
           ...(card.from ? { from: card.from } : {}),
           ...(card.trigger ? { trigger: card.trigger.type } : {}),
@@ -905,7 +961,7 @@ function activate(ctx) {
   ctx.mcp.tool({
     name: 'move_task',
     description:
-      "Move a card on your office's task board, to the end of its new place. status: \"backlog\" (nobody has it), \"todo\", \"in_progress\", \"review\" (ready for the user to review) or \"done\". assignee: \"me\" (the user) or an agent id from list_tasks; leave it out to keep the card with whoever has it now (a card in the Backlog needs one). Moving does not start the task, the user starts it from the board; a started card goes to In progress and then to Ready to review by itself when the agent finishes. Use \"review\" when you finished work the user should look at, and \"done\" when it is finished. A card that comes from Jira also moves its Jira issue: Backlog -> To Do, a person's row -> In Progress, Done -> the office's review status (In Review).",
+      "Move a card on your office's task board, to the end of its new place. status: \"backlog\" (nobody has it), \"todo\", \"in_progress\", \"review\" (ready for the user to review) or \"done\". assignee: \"me\" (the user) or an agent id from list_tasks; leave it out to keep the card with whoever has it now (a card in the Backlog needs one). Moving does not start the task, the user starts it from the board; a started card goes to In progress and then to Ready to review by itself when the agent finishes. Workflow for your own cards: move a card to \"in_progress\" when you start working on it (it shows as what you are doing now), and to \"review\" as soon as it is finished, before starting the next one. Keep only the card you are working on now in In progress. Use \"done\" only for work that needs no review. A card that comes from Jira also moves its Jira issue: Backlog -> To Do, a person's row -> In Progress, Done -> the office's review status (In Review).",
     inputSchema: {
       type: 'object',
       properties: {
@@ -930,10 +986,20 @@ function activate(ctx) {
         if (status === 'done') moveCard(cwd, card.id, 'done', undefined, { doneBy: owner });
         else moveCard(cwd, card.id, owner, undefined, { stage: status });
         where = `${STATUS_NAMES[status]} of ${boardPeople(cwd).find((p) => p.id === owner).name}`;
+        // The agent took the card: it is the one it is on now.
+        if (status === 'in_progress' && owner === caller.id) {
+          takeCard(card, caller.id);
+          store.save(cwd, cardsOf(cwd));
+        }
       }
       pushBoard(cwd);
       const synced = card.jira && !card.jira.gone ? ` The Jira issue ${card.jira.key} follows; if Jira refuses the move, the card goes back.` : '';
-      return `Moved "${card.title}" to ${where}.${synced}`;
+      // Several cards in progress hide which one is being done: remind the agent.
+      const others = status === 'in_progress' && caller.id === ownerOf(card) ? cardsOf(cwd).filter((c) => c !== card && c.column === caller.id && statusOf(c) === 'in_progress') : [];
+      const nudge = others.length
+        ? ` You also have ${others.length} other card(s) in In progress: ${others.slice(0, 5).map((c) => `"${c.title}" (${c.id})`).join(', ')}${others.length > 5 ? ', ...' : ''}. Keep only the card you are working on now in In progress: move the finished ones to "review" and the ones you have not started back to "todo".`
+        : '';
+      return `Moved "${card.title}" to ${where}.${synced}${nudge}`;
     },
   });
 
@@ -1013,6 +1079,7 @@ function activate(ctx) {
       createdAt: c.createdAt || null,
       doneAt: c.doneAt || null,
       doneBy: c.doneBy || null,
+      activeAt: c.activeAt || null,
       readOnly: !!c.jira,
       deletable: jiraDeletable(c),
     });

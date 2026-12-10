@@ -16,6 +16,11 @@ review** and **Done**.
   goes to Ready to review. You move it to Done.
 - Click a person's name to close or open their row. **Filter by person** shows only the rows you
   pick.
+- Each agent's row says what the agent is doing now: working, free, needs you or out of the
+  office, the tool it is using and its current task. The card it is on now has a blue border
+  ("Working on it now").
+- Done shows the last 5 cards of each person; **Show more** opens the rest.
+- The card dialog has **Assigned to** and **Status**, to move a card without dragging it.
 
 ## In the card
 
@@ -26,6 +31,18 @@ review** and **Done**.
   an issue is assigned to you). Needs `gh` logged in.
 - **Then to**: when the agent finishes, the card goes to the next agent's To do with their last
   answer, up to 4 steps, or to your Ready to review.
+
+## Cards the agents take themselves
+
+An agent working from its own conversation moves its cards with `move_task`: In progress when it
+starts one and Ready to review when it finishes. The card it moved to In progress last is the one
+it is on now, and its title becomes the agent's current task (the line under its name); it clears
+when the card leaves In progress. If the agent leaves more than one card in In progress, the tool
+reminds it to move the finished ones on. These cards have no **Start task** button, since the agent
+is already on them.
+
+A run that was going when the app closed (an update, a crash) can't be followed anymore: the card
+shows **Stopped** instead of working forever.
 
 ## Settings (⚙ on the board)
 

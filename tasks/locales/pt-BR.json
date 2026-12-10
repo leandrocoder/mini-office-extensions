@@ -204,5 +204,15 @@
   "phone.status": "Status",
   "phone.stage.todo": "A fazer",
   "phone.stage.in_progress": "Em andamento",
-  "phone.stage.review": "Pronto para revisão"
+  "phone.stage.review": "Pronto para revisão",
+  "board.agent.working": "Trabalhando",
+  "board.agent.idle": "Livre",
+  "board.agent.calling": "Precisa de você",
+  "board.agent.away": "Fora do escritório",
+  "board.now": "Fazendo agora",
+  "board.taken": "Pegou",
+  "board.doneMore": "Mostrar mais {n}",
+  "board.doneLess": "Mostrar menos",
+  "board.assignedTo": "Com quem",
+  "board.status": "Status"
 }
