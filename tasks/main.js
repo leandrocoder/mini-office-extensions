@@ -944,6 +944,7 @@ function activate(ctx) {
       runAt: c.run?.at || null,
       createdAt: c.createdAt || null,
       doneAt: c.doneAt || null,
+      doneBy: c.doneBy || null,
       readOnly: !!c.jira,
       deletable: jiraDeletable(c),
     });

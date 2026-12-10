@@ -16,7 +16,8 @@ Where they live:
   [mini-office-extensions](https://github.com/leandrocoder/mini-office-extensions) the first time it
   opens and keeps them up to date.
 - **Install from a git repo** (in the Extensions list header) takes `owner/repo`, a git URL or a
-  local folder, with `#branch` for a branch or tag. It clones the repo and lists the extensions it
+  local folder, and a **Branch** (a branch or tag; empty means the repo's default branch, and
+  `#branch` at the end of the repo still works). It clones the repo and lists the extensions it
   finds, see [Publishing](#publishing).
 - **Install from folder…** copies a folder there, skipping `node_modules` and `.git`.
 
@@ -37,7 +38,12 @@ Put the extension in a git repo. Two layouts work:
   `extensions/<name>/extension.json`). Folders starting with `.` are skipped. This repo is one of
   these.
 
-People install it with **Install from a git repo** and pick which ones they want. The app remembers
+People install it with **Install from a git repo** and pick which ones they want. An extension can
+live on its own branch (for example a repo whose `main` is an app and whose `mini-office` branch is
+the extension): people type that branch in the **Branch** field. The details page of an extension
+that came from a repo has a **Branch** picker with the repo's branches, to move it to another branch
+or tag; updates then come from that one. An official extension moved off the default branch stops
+updating by itself and shows the **Update** button like any other repo. The app remembers
 where each one came from and checks the repo when it opens and every few hours. When an extension's
 folder changed, the official ones update by themselves and the others show an **Update** button
 (the app never installs code from a third-party repo without a click). Private repos work with the
@@ -196,6 +202,14 @@ when there is no agent with that id.
   attention }`. `text` is the last `lines` lines (80 by default, up to 300). `menu` is the open
   options menu or `null`, `tool` the permission it asks for, `waiting` is true when it answered and
   waits for you, and `attention` is `reply`, `approval`, `question` or `null`.
+- `agents.live(cwd?)`: the agents as the phone sees them: `{ id, name, profession, cwd, office,
+  provider, model, effort, appearance, running, activity, attention, waiting, menu, task,
+  background }`. `activity` is `{ key, emoji, text }` (what it is doing), `attention` is `reply`,
+  `approval`, `question` or `null`, `menu` is true while an options menu is open on its screen and
+  `background` counts the commands it left running.
+- `agents.detail(id)`: one agent as the phone's agent screen sees it: `{ agent, screen, menu, tool,
+  tasks, chat, usage, canResume }` (`agent` like `live`, `screen` the terminal text, `menu` the open
+  options, `tasks` its last requests, `chat` the recent messages, `usage` its tokens).
 - `agents.profile(id)`: `{ name, cwd, office, profession, instructions, appearance, provider, model,
   effort, command, parked }`.
 - `agents.update(id, patch)`: changes some fields of the profile (`name`, `profession`,
