@@ -51,6 +51,8 @@ my-ext/
   main.js          optional, main process
   renderer.js      optional, window
   style.css        optional, window
+  phone.js         optional, the extension's screen on the phone
+  phone.css        optional, phone
   locales/en.json  optional, texts (en is the fallback; add pt-BR.json, es.json...)
   package.json     optional, npm packages for main.js
 ```
@@ -92,6 +94,8 @@ Notes:
   "main": "main.js",
   "renderer": "renderer.js",
   "style": "style.css",
+  "phone": "phone.js",
+  "phoneStyle": "phone.css",
   "icon": "icon.svg"
 }
 ```
@@ -154,10 +158,10 @@ module.exports = {
 - `search.provide((query, limit) => hits)`: results for the history search in the top bar. A hit
   is `{ icon, title, meta, snippet, at, ...anything }`; clicking it calls the window's
   `search.onOpen`. `search.fold(text)` and `search.snippet(text, query)` help matching.
-- `remote.handle(name, fn)`, `remote.broadcast(topic, payload)`: the phone. Today the app asks the
-  Tasks extension for the board (`boards`, `card`, `startCard`, `addCard`, `editCard`, `moveCard`,
-  `deleteCard`) and the Notes extension for the notes (`notes`, `setNote`). The Artifacts extension answers `artifacts`, `artifactHtml` and
-  `artifactRequest`. Without them the phone hides that tab.
+- `remote.handle(name, fn)`, `remote.broadcast(topic, payload)`: calls the extension's phone
+  screen makes (`ext.call(name, ...args)` there) and events for it (`ext.on(topic, fn)` there).
+  A phone call looks here first and then at `handle`, so a phone screen can use the window's
+  handlers as they are. `send` reaches the phone too. See [Phone screen](#phone-screen-phonejs).
 - `power.keepAwake(on)`: keeps the computer awake while true (only with "Keep the computer awake"
   on in Settings).
 - `secrets.available()`, `secrets.encrypt(text)`, `secrets.decrypt(b64)`: text encrypted by the
@@ -346,3 +350,66 @@ come and go.
 
 The window's Content Security Policy only lets scripts, styles, images and fonts come from the app
 and from `mo-ext://`; a window part cannot load code from the internet.
+
+## Phone screen (`phone.js`)
+
+With `"phone": "phone.js"` in `extension.json` the extension gets a screen on the phone. The
+phone page has a side menu (the button with three lines) with the team and every extension the
+computer runs; one with a phone screen opens it, one without shows as "Only on the computer".
+The phone downloads `phone.js` and `phone.css` (`"phoneStyle"`) from the computer when they
+change, so no app update is needed.
+
+`phone.js` is a plain script. It registers with the global `MiniOfficePhone`:
+
+```js
+MiniOfficePhone.extension({
+  // The screen. ext.root is the area under the top bar; ext.view and ext.params say which
+  // screen inside the extension is open (ext.go('card', { id }) opens one, back returns).
+  async render(ext) {
+    const items = await ext.call('list', ext.office);
+    ext.fill(ext.root, items.map((x) => ext.el('div', { class: 'card', text: x.name })));
+    ext.on('changed', () => ext.replace(ext.view, ext.params)); // ctx.send('changed') in main.js
+  },
+  // Optional: the short line under the extension in the menu ("2 to review"). A string, or
+  // { text, hot: true } to show it in the accent color.
+  async summary(ext) {
+    return '';
+  },
+  // Optional: buttons above the message box in an agent's chat.
+  async agentActions(ext, agent) {
+    return [{ label: 'Run tests', tone: 'ok', onclick: () => ext.call('run', agent.cwd, agent.id) }];
+  },
+});
+```
+
+`ext` has:
+
+- `office` (the folder of the office picked in the menu), `officeName(cwd)`, `offices()`
+- `view`, `params`, `go(view, params)`, `replace(view, params)`, `back()`: screens inside the
+  extension. Without a view it is the first screen, with the menu button; any other view gets
+  the back button.
+- `call(name, ...args)`: runs `remote.handle(name)` in `main.js`, else `handle(name)`. It returns
+  what the handler returns; when the call fails it throws an Error with `code` (`extOff`,
+  `notFound`, `failed`, `offline`) and a readable `message`.
+- `on(topic, fn)`: events from `ctx.send` and `ctx.remote.broadcast`, plus `agents` (the team
+  changed) and `connected` (the phone reconnected: read again). They stop when the screen closes.
+  `onLeave(fn)` runs when it closes; `live()` is false after that.
+- `t(key, vars)`: the extension's texts (`locales/`), `lang`
+- `setTitle(text)`, `action({ label, icon, onclick })` (the button on the right of the top bar;
+  `null` hides it), `fullBleed(on)` (no side padding, e.g. a page in a frame)
+- `agents(cwd)`, `agent(id)`, `agentDetail(id)` (with its chat), `openAgent(id)`,
+  `message(agentId, text)` (a request in the agent's chat), `me()`
+- `toast(text, error)`, `confirm(text)`, `errorText(err)`
+- `el(tag, attrs, ...children)` (`class`, `text`, `on<event>` handlers), `fill(node, ...children)`,
+  `field(label, control, hint)`, `spinner()`, `empty(text)`, `richText(text)`, `avatar(appearance)`,
+  `timeAgo(iso)`, `shortTokens(n)`
+
+The phone's own classes fit extension screens: `group` (a section, its `h2` is the small title),
+`card`, `card-title`, `card-meta`, `empty`, `muted`, `pill`, `bubble-text`, buttons with `primary`,
+`small`, `link` and `danger`, and forms with `agent-form`, `field`, `form-actions` and
+`check-row`. The CSS variables are the same as the window's (`--bg`, `--panel`, `--border`,
+`--text`, `--muted`, `--accent`, `--ok`, `--danger`). Prefix your own classes with the
+extension's id so they dont clash with the app or other extensions.
+
+The phone page only runs scripts that come from the computer this way; it cannot load code from
+the internet. Tasks, Notes, Artifacts and Workflows have phone screens you can read as examples.

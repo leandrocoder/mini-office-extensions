@@ -1,0 +1,145 @@
+/* Workflows on the phone (phone.js). Cards and buttons use the app's own classes. */
+
+.wf-run {
+  cursor: default;
+}
+
+.wf-run.running {
+  border-color: var(--ok);
+}
+
+.wf-run.failed {
+  border-color: var(--danger);
+}
+
+.wf-run-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.wf-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.wf-dot.running,
+.wf-dot.done {
+  background: var(--ok);
+}
+
+.wf-dot.failed {
+  background: var(--danger);
+}
+
+.wf-name {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wf-state {
+  flex: none;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.wf-steps {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+}
+
+.wf-step-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  padding: 6px 0;
+  text-align: left;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  font-size: 14px;
+}
+
+.wf-step-icon {
+  flex: none;
+  width: 18px;
+  text-align: center;
+  color: var(--muted);
+}
+
+.wf-step.done .wf-step-icon {
+  color: var(--ok);
+}
+
+.wf-step.running .wf-step-icon {
+  color: var(--ok);
+  animation: wf-pulse 1.2s ease-in-out infinite;
+}
+
+.wf-step.failed .wf-step-icon {
+  color: var(--danger);
+}
+
+.wf-step-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wf-step.pending .wf-step-text,
+.wf-step.skipped .wf-step-text {
+  color: var(--muted);
+}
+
+.wf-step.running .wf-step-text {
+  font-weight: 600;
+}
+
+.wf-output {
+  max-height: 240px;
+  overflow: auto;
+  margin: 0 0 6px 28px;
+  padding: 8px 10px;
+  font: 12px/1.45 ui-monospace, Menlo, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--bg);
+  border-radius: 8px;
+}
+
+.wf-actions {
+  margin-top: 8px;
+}
+
+.wf-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  cursor: default;
+}
+
+.wf-row-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.wf-row .card-title {
+  margin-bottom: 2px;
+}
+
+@keyframes wf-pulse {
+  50% {
+    opacity: 0.3;
+  }
+}

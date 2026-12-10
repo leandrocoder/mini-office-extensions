@@ -40,7 +40,9 @@ shows up as a card in the other's column.
 - The office panel: open tasks, done today, a board summary and the points in Employee of the month.
 - The palette (⌘P): **Board: office**.
 - The search in the top bar finds cards.
-- The phone shows the board.
+- The phone (side menu, **Tasks**): the board by column, each card with its progress, and new or
+  edited cards. In an agent's chat on the phone, the cards that agent is working on show as
+  shortcuts above the message box.
 
 Turning this extension off takes all of this out of the app. The data stays in
 `data/extension-data/tasks/` and is back when you turn it on.

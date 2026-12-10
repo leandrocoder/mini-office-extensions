@@ -1,0 +1,53 @@
+/* The artifacts on the phone (phone.js). */
+
+.artifacts-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  margin-bottom: 8px;
+  padding: 12px;
+  text-align: left;
+  background: var(--panel);
+  border-radius: 12px;
+}
+
+.artifacts-kind {
+  flex: none;
+  font-size: 20px;
+}
+
+.artifacts-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.artifacts-name {
+  font-weight: 600;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.artifacts-meta {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.artifacts-chev {
+  flex: none;
+  color: var(--muted);
+  font-size: 20px;
+}
+
+.artifacts-frame {
+  display: block;
+  width: 100%;
+  height: calc(100vh - var(--top-h, 52px) - var(--safe-bottom));
+  height: calc(100dvh - var(--top-h, 52px) - var(--safe-bottom));
+  border: 0;
+  background: #fff;
+}

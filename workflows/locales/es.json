@@ -39,5 +39,20 @@
   "step.workflowAgent": "Agente del workflow",
   "runAs": "Se ejecuta como {name}",
   "error.noCurrent": "Este workflow se ejecuta con el agente actual. Abre la conversación de un agente de esta oficina, o ejecútalo desde la página del agente.",
-  "noOffice": "Todavía no hay oficinas. Contrata un agente primero."
+  "noOffice": "Todavía no hay oficinas. Contrata un agente primero.",
+  "phone.runs": "En curso y últimas ejecuciones",
+  "phone.workflows": "Workflows",
+  "phone.stepOf": "paso {n} de {total}",
+  "phone.seeAgent": "Ver a {name}",
+  "phone.oneStep": "1 paso",
+  "phone.steps": "{n} pasos",
+  "phone.fromChat": "se ejecuta desde la conversación del agente",
+  "phone.currentHint": "Los workflows que se ejecutan con el agente actual empiezan desde el atajo sobre el campo de mensaje, en la conversación del agente.",
+  "phone.empty": "Todavía no hay workflows en esta oficina. Créalos en la computadora.",
+  "phone.started": "{name} empezó",
+  "phone.sumOne": "1 workflow",
+  "phone.sumMany": "{n} workflows",
+  "phone.err.running": "Este workflow ya se está ejecutando.",
+  "phone.err.noCurrent": "Este workflow se ejecuta con el agente actual. Ejecútalo desde el atajo en la conversación de un agente.",
+  "phone.err.notFound": "Este workflow fue borrado."
 }

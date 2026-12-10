@@ -1,0 +1,184 @@
+/* The board on the phone (phone.js). Cards, buttons and forms use the app's own classes. */
+
+.tasks-chips {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  margin: 8px -16px 4px;
+  padding: 0 16px 6px;
+  scrollbar-width: none;
+}
+
+.tasks-chips::-webkit-scrollbar {
+  display: none;
+}
+
+.tasks-chip {
+  flex: none;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding: 7px 12px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  background: var(--panel);
+  color: var(--muted);
+}
+
+.tasks-chip.on {
+  background: var(--text);
+  border-color: var(--text);
+  color: var(--bg);
+}
+
+.tasks-count {
+  opacity: 0.7;
+}
+
+.tasks-who {
+  color: var(--text);
+}
+
+.tasks-card {
+  padding-bottom: 24px;
+}
+
+.card-meta .run.waiting {
+  color: var(--accent);
+}
+
+.card-meta .run.review {
+  color: var(--ok);
+}
+
+.card.urgent {
+  border-color: var(--accent);
+}
+
+.card-activity {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.card-meta .run.running {
+  color: var(--text);
+}
+
+.card-meta .run.stopped {
+  color: var(--danger);
+}
+
+.tasks-col.done .card {
+  opacity: 0.7;
+}
+
+.tasks-card-title {
+  margin: 12px 0 8px;
+  font-size: 20px;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.tasks-box {
+  margin: 14px 0;
+  padding: 12px 14px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+}
+
+.tasks-box h2 {
+  margin: 0 0 10px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.tasks-box > * + * {
+  margin-top: 10px;
+}
+
+.tasks-box p {
+  margin: 0;
+}
+
+.tasks-steps {
+  display: flex;
+  gap: 6px;
+}
+
+.tasks-steps .step {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.tasks-steps .dot {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--active);
+}
+
+.tasks-steps .step.done .dot {
+  background: var(--ok);
+}
+
+.tasks-steps .step.now {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.tasks-steps .step.now .dot {
+  background: var(--accent);
+}
+
+.tasks-steps .step.now.review .dot {
+  background: var(--ok);
+}
+
+.tasks-steps .step.now.running .dot {
+  animation: tasks-pulse 1.4s ease-in-out infinite;
+}
+
+.tasks-line {
+  font-weight: 600;
+}
+
+.tasks-line.waiting {
+  color: var(--accent);
+}
+
+.tasks-line.review {
+  color: var(--ok);
+}
+
+.tasks-line.stopped {
+  color: var(--danger);
+}
+
+.tasks-reply {
+  max-height: 260px;
+  overflow: auto;
+  padding: 10px;
+  background: var(--bg);
+  border-radius: 10px;
+  font-size: 14px;
+}
+
+.tasks-actions {
+  flex-wrap: wrap;
+}
+
+@keyframes tasks-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}

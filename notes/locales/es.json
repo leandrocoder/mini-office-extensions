@@ -31,5 +31,21 @@
   "access.self": "Solo las notas que escribió",
   "access.project": "Todas las notas de su oficina",
   "access.all": "También las notas de otras oficinas",
-  "accessHint": "Los agentes leen y editan las notas con las herramientas read_notes y edit_notes. Solo tocan notas de otros cuando lo pides claramente."
+  "accessHint": "Los agentes leen y editan las notas con las herramientas read_notes y edit_notes. Solo tocan notas de otros cuando lo pides claramente.",
+  "phone.untitled": "Nota sin título",
+  "phone.new": "Nueva nota",
+  "phone.empty": "Todavía no hay notas.",
+  "phone.placeholder": "Escribe notas para esta oficina...",
+  "phone.saving": "Guardando...",
+  "phone.saved": "Guardado",
+  "phone.edit": "Editar",
+  "phone.search": "Buscar en las notas",
+  "phone.noMatch": "Ninguna nota tiene ese texto.",
+  "phone.note": "Nota",
+  "phone.editing": "Editar nota",
+  "phone.gone": "Esta nota fue borrada.",
+  "phone.by": "Por {name} · {when}",
+  "phone.done": "Listo",
+  "phone.sumOne": "1 nota",
+  "phone.sumMany": "{n} notas"
 }

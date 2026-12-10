@@ -11,5 +11,7 @@
   "main": "main.js",
   "renderer": "renderer.js",
   "style": "style.css",
-  "icon": "icon.svg"
+  "icon": "icon.svg",
+  "phone": "phone.js",
+  "phoneStyle": "phone.css"
 }

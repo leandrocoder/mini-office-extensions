@@ -30,7 +30,8 @@ their office, or also the notes of other offices. They only touch notes of other
 - The agent's `⋯` menu has **Notes…**, with only that agent's notes.
 - The palette (⌘P): **Notes: office**.
 - An office with notes stays in the side list even without agents.
-- The phone has a Notes tab.
+- The phone (side menu, **Notes**): the list with a search, each note shown as Markdown, and the
+  editor that saves by itself.
 
 Turning this extension off takes all of this out of the app. The notes stay in
 `data/extension-data/notes/` and are back when you turn it on.

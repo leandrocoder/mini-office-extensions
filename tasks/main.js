@@ -955,6 +955,8 @@ function activate(ctx) {
         return { cwd, name: officeName(cwd), columns, cards: cardsOf(cwd).map((c) => phoneCard(cwd, c, known)) };
       }),
     }));
+    // One office's board, for the phone screen (phone.js).
+    phone('board', (cwd, allowed = false) => handlers.boards(allowed || boards[cwd] ? [cwd] : []).offices.find((o) => o.cwd === cwd) || null);
     phone('startCard', async (cwd, id) => {
       if (!findCard(cwd, id)) return null;
       const { error } = await startAndPush(cwd, id);

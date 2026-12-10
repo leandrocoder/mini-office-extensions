@@ -26,7 +26,8 @@ tells the agent to save its pages there.
 
 - The office panel shows the latest artifacts.
 - The palette (⌘P): **Artifacts: office**.
-- The phone has an Artifacts tab, with "New artifact" to ask an agent for a page.
+- The phone (side menu, **Artifacts**): the list, local pages open in a safe frame, and "New
+  artifact" to ask an agent for a page.
 
 Turning this extension off takes all of this out of the app. The pages stay on the disk and the
 index stays in `data/extension-data/artifacts/`.

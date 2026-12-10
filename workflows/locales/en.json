@@ -39,5 +39,20 @@
   "step.workflowAgent": "Workflow's agent",
   "runAs": "Runs as {name}",
   "error.noCurrent": "This workflow runs as the current agent. Open the conversation of an agent of this office, or run it from the agent's page.",
-  "noOffice": "No offices yet. Hire an agent first."
+  "noOffice": "No offices yet. Hire an agent first.",
+  "phone.runs": "Running and last runs",
+  "phone.workflows": "Workflows",
+  "phone.stepOf": "step {n} of {total}",
+  "phone.seeAgent": "See {name}",
+  "phone.oneStep": "1 step",
+  "phone.steps": "{n} steps",
+  "phone.fromChat": "runs from the agent's chat",
+  "phone.currentHint": "Workflows that run with the current agent start from the shortcut above the message box in the agent's chat.",
+  "phone.empty": "No workflows in this office yet. Create them on the computer.",
+  "phone.started": "{name} started",
+  "phone.sumOne": "1 workflow",
+  "phone.sumMany": "{n} workflows",
+  "phone.err.running": "This workflow is already running.",
+  "phone.err.noCurrent": "This workflow runs with the current agent. Run it from the shortcut in an agent's chat.",
+  "phone.err.notFound": "This workflow was deleted."
 }

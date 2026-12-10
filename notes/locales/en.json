@@ -31,5 +31,21 @@
   "access.self": "Only the notes they wrote",
   "access.project": "All notes of their office",
   "access.all": "Also the notes of other offices",
-  "accessHint": "Agents read and edit the notes with the read_notes and edit_notes tools. They only touch notes of others when you ask clearly."
+  "accessHint": "Agents read and edit the notes with the read_notes and edit_notes tools. They only touch notes of others when you ask clearly.",
+  "phone.untitled": "Untitled note",
+  "phone.new": "New note",
+  "phone.empty": "No notes yet.",
+  "phone.placeholder": "Write notes for this office...",
+  "phone.saving": "Saving...",
+  "phone.saved": "Saved",
+  "phone.edit": "Edit",
+  "phone.search": "Search the notes",
+  "phone.noMatch": "No note has that text.",
+  "phone.note": "Note",
+  "phone.editing": "Edit note",
+  "phone.gone": "This note was deleted.",
+  "phone.by": "By {name} · {when}",
+  "phone.done": "Done",
+  "phone.sumOne": "1 note",
+  "phone.sumMany": "{n} notes"
 }
