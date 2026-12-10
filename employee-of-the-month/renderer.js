@@ -65,7 +65,16 @@ MiniOffice.extension((ext) => {
 
   // ---------- Screen ----------
 
+  // The app's office switcher (top bar): the screen shows the picked office. Older apps have
+  // none, and then the side bar lists the offices.
+  const globalOffice = typeof ext.offices.current === 'function';
+  const globalPick = () => {
+    const cwd = ext.offices.current();
+    return ext.offices.list().some((o) => o.cwd === cwd) ? cwd : null;
+  };
+
   function pickOffice() {
+    if (globalOffice) return globalPick();
     const offices = ext.offices.list().map((o) => o.cwd);
     if (selected && offices.includes(selected)) return selected;
     const current = ext.agents.active()?.cwd;
@@ -74,6 +83,7 @@ MiniOffice.extension((ext) => {
 
   function openOffice(cwd) {
     selected = cwd;
+    if (globalOffice) ext.offices.set(cwd);
     if (ext.view.isOpen()) {
       ext.view.rerender();
       ext.side.rerender();
@@ -168,7 +178,8 @@ MiniOffice.extension((ext) => {
   // ---------- Registration ----------
 
   ext.view.set({ title: () => t('title'), render: renderScreen });
-  ext.side.set({ render: renderSide });
+  if (globalOffice) ext.offices.onChange(() => ext.view.isOpen() && ext.view.rerender());
+  else ext.side.set({ render: renderSide });
 
   ext.agentMarks.add((agent) => (crowned.has(agent.id) ? { text: '👑', title: t('crown') } : null));
 

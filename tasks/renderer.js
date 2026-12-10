@@ -88,8 +88,16 @@ MiniOffice.extension((ext) => {
   // ---------- Screen ----------
 
   const isShown = () => body && ext.view.isOpen();
+  // The app's office switcher (top bar): the screen shows the picked office. Older apps have
+  // none, and then the side bar lists the offices.
+  const globalOffice = typeof ext.offices.current === 'function';
+  const globalPick = () => {
+    const cwd = ext.offices.current();
+    return ext.offices.list().some((o) => o.cwd === cwd) ? cwd : null;
+  };
 
   function pickOffice() {
+    if (globalOffice) return globalPick();
     const offices = ext.offices.list().map((o) => o.cwd);
     if (selected && offices.includes(selected)) return selected;
     const current = ext.agents.active()?.cwd;
@@ -100,6 +108,7 @@ MiniOffice.extension((ext) => {
   function openBoard(cwd, { settings = false } = {}) {
     if (cwd && selected !== cwd) filterOpen = false;
     if (cwd) selected = cwd;
+    if (cwd && globalOffice) ext.offices.set(cwd);
     mode = settings ? 'settings' : 'board';
     if (ext.view.isOpen()) {
       ext.view.rerender();
@@ -941,7 +950,14 @@ MiniOffice.extension((ext) => {
       mode = 'board';
     },
   });
-  ext.side.set({ render: renderSide });
+  if (globalOffice) {
+    ext.offices.onChange(() => {
+      if (!isShown()) return;
+      filterOpen = false;
+      if (mode === 'settings') mode = 'board';
+      refresh();
+    });
+  } else ext.side.set({ render: renderSide });
 
   // Agents changed (name, office, status): their columns.
   ext.agents.onChange(() => {

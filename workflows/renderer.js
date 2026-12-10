@@ -27,6 +27,7 @@ MiniOffice.extension((ext) => {
   function showOffice(cwd) {
     if (selected !== cwd) editing = null;
     selected = cwd;
+    if (globalOffice) ext.offices.set(cwd);
     if (ext.view.isOpen()) {
       ext.view.rerender();
       ext.side.rerender();
@@ -34,7 +35,16 @@ MiniOffice.extension((ext) => {
   }
 
   // Default office: the open conversation's, else the first one with workflows, else the first.
+  // The app's office switcher (top bar): the screen shows the picked office. Older apps have
+  // none, and then the side bar lists the offices.
+  const globalOffice = typeof ext.offices.current === 'function';
+  const globalPick = () => {
+    const cwd = ext.offices.current();
+    return ext.offices.list().some((o) => o.cwd === cwd) ? cwd : null;
+  };
+
   function pickOffice() {
+    if (globalOffice) return globalPick();
     const offices = ext.offices.list();
     if (selected && offices.some((o) => o.cwd === selected)) return selected;
     const active = ext.agents.active();
@@ -381,7 +391,8 @@ MiniOffice.extension((ext) => {
     },
   });
 
-  ext.side.set({ render: renderSide });
+  if (globalOffice) ext.offices.onChange(() => body && ext.view.isOpen() && ext.view.rerender());
+  else ext.side.set({ render: renderSide });
 
   ext.palette.add(() => {
     for (const office of ext.offices.list()) if (!workflows.has(office.cwd)) load(office.cwd); // shows up next time

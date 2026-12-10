@@ -297,6 +297,12 @@ and a `side-item-label` and `side-item-count` inside.
 - `offices.list()`, `offices.get(cwd)`: `{ cwd, name, look }` (`look` is the room picked in the
   office form). `offices.setRoomAction(fn)`: clicking the room on the office panel calls `fn(cwd)`
   (the office map opens there); it comes with the screen. Without it the room is only a picture.
+- `offices.current()`: the office picked on the top bar, for the whole window (the employees list,
+  the office panel and the screens follow it). `offices.onChange(fn)`: `fn(cwd)` when another one
+  is picked; render your screen again for it. `offices.set(cwd)` picks one without moving the
+  window, for example when a search hit of another office opens your screen. A screen that shows
+  one office should use these instead of a side bar with the offices; check
+  `typeof offices.current === 'function'` to keep working on older apps.
 - `agents.list(cwd?)`, `agents.get(id)`: `{ id, name, cwd, running, status, avatar, profession,
   appearance, doing, approval, stuck }`. `status` is `working`, `idle`, `calling` or `away`;
   `avatar` is an image URL; `doing` is what it is doing now; `approval` is true while it waits for

@@ -143,8 +143,16 @@ MiniOffice.extension((ext) => {
   const editor = ext.ui.markdownEditor(q('#notes-text'), { onChange: onInput });
 
   const isShown = () => body && ext.view.isOpen();
+  // The app's office switcher (top bar): the screen shows the picked office. Older apps have
+  // none, and then the side bar lists the offices.
+  const globalOffice = typeof ext.offices.current === 'function';
+  const globalPick = () => {
+    const cwd = ext.offices.current();
+    return ext.offices.list().some((o) => o.cwd === cwd) ? cwd : null;
+  };
 
   function pickOffice() {
+    if (globalOffice) return globalPick();
     const offices = ext.offices.list().map((o) => o.cwd);
     if (selected && offices.includes(selected)) return selected;
     const current = ext.agents.active()?.cwd;
@@ -168,6 +176,7 @@ MiniOffice.extension((ext) => {
     }
     if (agentId !== undefined || target !== selected) authorFilter = agentId || null;
     selected = target;
+    if (globalOffice) ext.offices.set(target);
     if (noteId) {
       leaveNote();
       openId = noteId;
@@ -446,7 +455,8 @@ MiniOffice.extension((ext) => {
       body = null;
     },
   });
-  ext.side.set({ render: renderSide });
+  if (globalOffice) ext.offices.onChange(() => isShown() && ext.view.rerender());
+  else ext.side.set({ render: renderSide });
 
   // Agents changed (names, pictures, offices): the list and the owner picker.
   ext.agents.onChange(() => {
