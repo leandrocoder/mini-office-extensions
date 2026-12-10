@@ -28,6 +28,9 @@ MiniOffice.extension((ext) => {
   const filters = new Map(); // cwd -> ids of the rows picked in the filter (empty = all)
   const collapsed = new Set(); // "cwd\0person" of the rows closed on the board
   let addTo = ''; // who gets the next card added on the board ('' = Backlog)
+  // Scroll of the board's lists, kept while you scroll: the app empties the screen before
+  // painting it again, so it can't be read from the old one. cwd -> Map(list key -> scrollTop)
+  const scrolls = new Map();
   let draggingCard = null; // id of the card being dragged
 
   const cardsOf = (cwd) => boards[cwd] || [];
@@ -254,9 +257,9 @@ MiniOffice.extension((ext) => {
     const cards = cardsOf(cwd);
     const visible = people.filter((p) => !picked.size || picked.has(p.id));
 
-    const oldMain = container.querySelector('#board-columns');
-    const scroll = new Map([...(oldMain?.querySelectorAll('.cards') || [])].map((list) => [cellKey(list.parentElement), list.scrollTop]));
-    const lanesTop = oldMain?.querySelector('#board-lanes')?.scrollTop || 0;
+    if (!scrolls.has(cwd)) scrolls.set(cwd, new Map());
+    const scroll = scrolls.get(cwd);
+    const scrollKey = (node) => (node.id === 'board-lanes' ? 'lanes' : cellKey(node.parentElement));
 
     const main = el('div');
     main.id = 'board-columns';
@@ -270,15 +273,20 @@ MiniOffice.extension((ext) => {
 
     const lanes = el('div');
     lanes.id = 'board-lanes';
-    const lanesHead = el('div', 'lanes-head');
-    lanesHead.append(...STAGES.map((stage) => el('div', `lanes-head-cell stage-${stage}`, t(`board.stage.${stage}`))));
-    lanes.append(lanesHead, ...visible.map((person) => renderLane(cwd, person, cards.filter((card) => ownerOf(card) === person.id))));
+    lanes.append(...visible.map((person) => renderLane(cwd, person, cards.filter((card) => ownerOf(card) === person.id))));
     main.append(backlog, lanes);
 
     root.append(head, bar, main);
     container.replaceChildren(root);
-    lanes.scrollTop = lanesTop;
-    for (const list of main.querySelectorAll('.cards')) list.scrollTop = scroll.get(cellKey(list.parentElement)) || 0;
+    for (const node of [lanes, ...main.querySelectorAll('.cards')]) node.scrollTop = scroll.get(scrollKey(node)) || 0;
+    // scroll doesnt bubble: listen while it goes down.
+    main.addEventListener(
+      'scroll',
+      (ev) => {
+        if (ev.target.id === 'board-lanes' || ev.target.classList?.contains('cards')) scroll.set(scrollKey(ev.target), ev.target.scrollTop);
+      },
+      true,
+    );
     if (hadFocus) add.focus();
   }
 
@@ -307,20 +315,27 @@ MiniOffice.extension((ext) => {
       label.append(roleEl);
     }
     const byStage = Object.fromEntries(STAGES.map((stage) => [stage, cards.filter((card) => stageOf(card) === stage)]));
+    // Closed, the row still says how many cards it has in each column.
     const counts = el('span', 'lane-counts');
-    for (const stage of STAGES) {
-      if (!byStage[stage].length) continue;
-      const chip = el('span', `lane-count stage-${stage}`, String(byStage[stage].length));
-      chip.title = t(`board.stage.${stage}`);
-      counts.append(chip);
-    }
+    if (closed) {
+      for (const stage of STAGES) {
+        if (!byStage[stage].length) continue;
+        counts.append(el('span', `lane-count stage-${stage}`, `${t(`board.stage.${stage}`)} · ${byStage[stage].length}`));
+      }
+    } else counts.append(el('span', 'column-count', String(cards.length)));
     head.append(label, counts);
     lane.append(head);
     if (closed) return lane;
     const cells = el('div', 'lane-cells');
     cells.append(
       ...STAGES.map((stage) =>
-        renderCell(cwd, stage === 'done' ? { column: 'done', owner: id } : { column: id, stage }, byStage[stage], agent, `lane-cell stage-${stage}`),
+        {
+          const cell = renderCell(cwd, stage === 'done' ? { column: 'done', owner: id } : { column: id, stage }, byStage[stage], agent, `lane-cell stage-${stage}`);
+          const cellHead = el('div', 'lane-cell-head');
+          cellHead.append(el('span', 'lane-cell-name', t(`board.stage.${stage}`)), el('span', 'lane-cell-count', String(byStage[stage].length)));
+          cell.prepend(cellHead);
+          return cell;
+        },
       ),
     );
     lane.append(cells);
