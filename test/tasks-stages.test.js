@@ -34,3 +34,18 @@ test('a run moves the card to In progress, then Ready to review', () => {
   assert.equal(stageForRun({ column: 'a1', recurrence: {} }, 'review'), null);
   assert.equal(stageForRun({ column: 'todo' }, 'running'), null);
 });
+
+test('a run only moves a card forward, and only in its own row', () => {
+  const at = (stage, column = 'a1') => ({ column, stage });
+  assert.equal(stageForRun(at('todo'), 'running', 'a1'), 'in_progress');
+  assert.equal(stageForRun(at('in_progress'), 'running', 'a1'), null);
+  assert.equal(stageForRun(at('in_progress'), 'review', 'a1'), 'review');
+  // Put back in To do or in Ready to review by hand while the run goes on: it stays there.
+  assert.equal(stageForRun(at('review'), 'running', 'a1'), null);
+  assert.equal(stageForRun(at('review'), 'waiting', 'a1'), null);
+  // In another person's row, Done or the Backlog: the run doesnt touch it.
+  assert.equal(stageForRun(at('todo', 'b2'), 'running', 'a1'), null);
+  assert.equal(stageForRun(at('in_progress', 'me'), 'review', 'a1'), null);
+  assert.equal(stageForRun({ column: 'done' }, 'review', 'a1'), null);
+  assert.equal(stageForRun({ column: 'todo' }, 'review', 'a1'), null);
+});

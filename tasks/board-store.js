@@ -4,6 +4,9 @@
 // <dataDir>/
 //   boards/<hash>.json      { cwd, cards } of one office (hash of the folder)
 //   details/<cardId>.md     long text of a card
+//   log/<hash>.jsonl        what happened to the cards of one office (added, moved, deleted,
+//                           restored), one JSON per line, the newest at the end. A deleted card
+//                           is kept whole there, details included, so it can come back.
 //   corrupt/                files that could not be read, kept for a look
 //
 // The long text is written before the board, so a crash in the middle leaves an unused file,
@@ -15,6 +18,7 @@ const crypto = require('crypto');
 
 const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const boardFile = (cwd) => `${crypto.createHash('sha1').update(cwd).digest('hex').slice(0, 16)}.json`;
+const LOG_MAX_BYTES = 1024 * 1024; // past this, the older half of the log goes away
 const stamp = () => new Date().toISOString().replace(/[:.]/g, '-');
 const validBoard = (v) =>
   isObject(v) && typeof v.cwd === 'string' && Array.isArray(v.cards) && v.cards.every((c) => isObject(c) && typeof c.id === 'string');
@@ -57,6 +61,7 @@ function repairBoards(boards, isAgentOf) {
 function openBoardStore(dir) {
   const boardsDir = path.join(dir, 'boards');
   const detailsDir = path.join(dir, 'details');
+  const logFile = (cwd) => path.join(dir, 'log', boardFile(cwd).replace(/\.json$/, '.jsonl'));
   const detailsFile = (cardId) => path.join(detailsDir, `${encodeURIComponent(cardId)}.md`);
   const written = new Map(); // file name -> text on disk
   const problems = [];
@@ -122,6 +127,39 @@ function openBoardStore(dir) {
     writeDetails(cardId, text) {
       if (text) atomicWrite(detailsFile(cardId), text);
       else fs.rmSync(detailsFile(cardId), { force: true });
+    },
+    // The office's log. A failure here never stops the change itself.
+    appendLog(cwd, entry) {
+      const file = logFile(cwd);
+      try {
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.appendFileSync(file, `${JSON.stringify(entry)}\n`);
+        if (fs.statSync(file).size > LOG_MAX_BYTES) {
+          const lines = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean);
+          atomicWrite(file, `${lines.slice(Math.floor(lines.length / 2)).join('\n')}\n`);
+        }
+      } catch (err) {
+        console.warn('[tasks] log', err.message);
+      }
+    },
+    // Entries of the office's log, the newest first. filter(entry) picks some.
+    readLog(cwd, filter = () => true, limit = 50) {
+      let text = '';
+      try {
+        text = fs.readFileSync(logFile(cwd), 'utf8');
+      } catch {
+        return [];
+      }
+      const out = [];
+      const lines = text.split('\n');
+      for (let i = lines.length - 1; i >= 0 && out.length < limit; i--) {
+        if (!lines[i]) continue;
+        try {
+          const entry = JSON.parse(lines[i]);
+          if (filter(entry)) out.push(entry);
+        } catch {} // a line cut by a crash
+      }
+      return out;
     },
   };
 }

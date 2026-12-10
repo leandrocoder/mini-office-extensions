@@ -12,6 +12,10 @@
 // - MCP tools for the agents: add_task, list_tasks, update_task, move_task, delete_task.
 // - Search (the history search finds cards) and the phone (the board on the phone).
 //
+// Every change of place is written to the office's log with who made it (you, an agent, its
+// run, a hand-off, Jira or the app), so a card never moves without a trace, and a deleted card
+// can be restored from there (the card's History and the board's Deleted list).
+//
 // Data lives in this extension's folder (board-store.js). The first run moves the boards, the
 // office settings and the Jira connection the app kept before (ctx.legacy).
 
@@ -41,6 +45,9 @@ const clip = (text, max = 4000) => {
   return s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s;
 };
 const jiraDeletable = (card) => !card.jira || !!card.jira.gone;
+// Where a card is, for the log: { column, stage? , doneBy? }.
+const placeOf = (card) => ({ column: card.column, ...(isOwnerColumn(card.column) ? { stage: statusOf(card) } : {}), ...(card.column === 'done' && card.doneBy ? { doneBy: card.doneBy } : {}) });
+const samePlace = (a, b) => a.column === b.column && (a.stage || '') === (b.stage || '') && (a.doneBy || '') === (b.doneBy || '');
 
 function activate(ctx) {
   const t = ctx.t;
@@ -67,7 +74,16 @@ function activate(ctx) {
   const officeName = (cwd) => ctx.offices.get(cwd).name;
 
   migrateFromApp();
-  const boards = repairBoards(store.load(), isAgentOf);
+  const loaded = store.load();
+  const placeBefore = new Map(Object.values(loaded).flat().map((c) => [c.id, c.column]));
+  const boards = repairBoards(loaded, isAgentOf);
+  // An agent that is gone (removed while the extension was off): its cards went to the Backlog.
+  for (const [cwd, cards] of Object.entries(boards)) {
+    for (const card of cards) {
+      const was = placeBefore.get(card.id);
+      if (was !== card.column) store.appendLog(cwd, { at: new Date().toISOString(), action: 'move', by: 'app', card: card.id, title: card.title, from: { column: was }, to: placeOf(card), why: 'agentGone' });
+    }
+  }
   // Boards from before the rows had cells: each card gets the cell its run puts it in.
   for (const cards of Object.values(boards)) for (const card of cards) if (isOwnerColumn(card.column) && !STAGES.includes(card.stage)) card.stage = statusOf(card);
   // The app follows runs in memory: one that started before this app session (the app closed
@@ -109,6 +125,11 @@ function activate(ctx) {
 
   const cardsOf = (cwd) => boards[cwd] || [];
   const findCard = (cwd, id) => cardsOf(cwd).find((c) => c.id === id);
+
+  // by: 'you', an agent id, 'run' (the agent's run moved it), 'handoff', 'jira' or 'app'.
+  function logCard(cwd, card, action, by, extra = {}) {
+    store.appendLog(cwd, { at: new Date().toISOString(), action, by: by || 'app', card: card.id, title: card.title, ...extra });
+  }
 
   // Offices with a task not done: the side list keeps them even without agents.
   const pendingOffices = () => Object.keys(boards).filter((cwd) => boards[cwd].some((card) => card.column !== 'done'));
@@ -168,7 +189,7 @@ function activate(ctx) {
   // ---------- Card operations ----------
 
   // column: 'todo' (Backlog, the default), 'me' or an agent id (their To do, or `stage`).
-  function addCard(cwd, rawTitle, { details: rawDetails, column = 'todo', stage, from } = {}) {
+  function addCard(cwd, rawTitle, { details: rawDetails, column = 'todo', stage, from, by = 'you' } = {}) {
     const title = cleanCardTitle(rawTitle);
     if (!title) return null;
     const id = crypto.randomUUID();
@@ -176,7 +197,8 @@ function activate(ctx) {
     if (details) store.writeDetails(id, details); // before the board
     const card = { id, title, column: 'todo', createdAt: new Date().toISOString(), ...(details ? { hasDetails: true } : {}), ...(from ? { from } : {}) };
     saveBoard(cwd, [...cardsOf(cwd), card]);
-    if (column !== 'todo') moveCard(cwd, id, String(column), undefined, { stage });
+    if (column !== 'todo') moveCard(cwd, id, String(column), undefined, { stage, by, quiet: true });
+    logCard(cwd, card, 'add', by, { to: placeOf(card) });
     return card;
   }
 
@@ -230,11 +252,13 @@ function activate(ctx) {
   // Puts the card in the column, before beforeId (without it, at the end of the list).
   // column: 'todo' (Backlog), 'me' or an agent id (stage: the cell in their row, To do when it
   // comes from someone else), or 'done' (doneBy: whose row; without it, whoever had the card).
-  function moveCard(cwd, id, column, beforeId, { stage, doneBy } = {}) {
+  // by: who moves it (see logCard); quiet: dont log (the caller logs it).
+  function moveCard(cwd, id, column, beforeId, { stage, doneBy, by = 'app', quiet = false } = {}) {
     const cards = cardsOf(cwd);
     const card = cards.find((c) => c.id === id);
     const validColumn = column === 'todo' || column === 'done' || isPerson(cwd, column);
     if (!card || !validColumn) return cards;
+    const before = placeOf(card);
     const from = card.column;
     const fromStage = statusOf(card);
     const wasWorking = fromStage === 'in_progress';
@@ -262,6 +286,8 @@ function activate(ctx) {
         delete card.run;
         delete card.handoffNote;
       }
+      // Another cell of the same row: a run that already ended says nothing about it now.
+      if (from === column && next !== fromStage && card.run && !BUSY_RUN.has(card.run.state)) delete card.run;
       card.stage = next;
     }
     card.column = column;
@@ -275,6 +301,8 @@ function activate(ctx) {
     rest.splice(at < 0 ? rest.length : at, 0, card);
     const saved = saveBoard(cwd, rest);
     updateKeepAwake();
+    const after = placeOf(card);
+    if (!quiet && !samePlace(before, after)) logCard(cwd, card, 'move', by, { from: before, to: after });
     if (card.jira && from !== column) pushJiraMove(cwd, card, from);
     return saved;
   }
@@ -304,11 +332,48 @@ function activate(ctx) {
     ctx.agents.setTask?.(agentId, other ? { text: taskText(other.title) } : null);
   }
 
-  function deleteCard(cwd, id) {
+  // The whole card (details included) stays in the log, so it can be restored.
+  function deleteCard(cwd, id, by = 'you') {
     const gone = findCard(cwd, id);
-    if (gone && statusOf(gone) === 'in_progress') releaseCard(gone, gone.column);
+    if (!gone) return cardsOf(cwd);
+    if (statusOf(gone) === 'in_progress') releaseCard(gone, gone.column);
+    const details = gone.hasDetails ? store.readDetails(id) : '';
+    logCard(cwd, gone, 'delete', by, { from: placeOf(gone), saved: { card: gone, details } });
     const cards = saveBoard(cwd, cardsOf(cwd).filter((c) => c.id !== id));
     store.writeDetails(id, '');
+    return cards;
+  }
+
+  // Cards deleted from the office's board that are not back yet, the latest first.
+  function deletedCards(cwd) {
+    const here = new Set(cardsOf(cwd).map((c) => c.id));
+    const seen = new Set();
+    return store
+      .readLog(cwd, (e) => e.action === 'delete' && e.saved?.card, 200)
+      .filter((e) => !here.has(e.card) && !seen.has(e.card) && seen.add(e.card))
+      .slice(0, 30)
+      .map((e) => ({ id: e.card, title: e.title, at: e.at, by: e.by, from: e.from }));
+  }
+
+  // Brings a deleted card back where it was (the Backlog if that person is gone), without its run.
+  function restoreCard(cwd, id) {
+    if (findCard(cwd, id)) return cardsOf(cwd);
+    const entry = store.readLog(cwd, (e) => e.action === 'delete' && e.card === id && e.saved?.card, 1)[0];
+    if (!entry) return cardsOf(cwd);
+    const card = { ...entry.saved.card };
+    delete card.run;
+    delete card.activeAt;
+    delete card.startedAt;
+    delete card.handoffNote;
+    if (entry.saved.details) store.writeDetails(card.id, entry.saved.details);
+    else delete card.hasDetails;
+    if (card.column !== 'todo' && card.column !== 'done' && !isPerson(cwd, card.column)) {
+      card.column = 'todo';
+      delete card.stage;
+    }
+    if (isOwnerColumn(card.column) && statusOf(card) === 'in_progress') card.stage = 'todo';
+    const cards = saveBoard(cwd, [...cardsOf(cwd), card]);
+    logCard(cwd, card, 'restore', 'you', { to: placeOf(card) });
     return cards;
   }
 
@@ -323,7 +388,7 @@ function activate(ctx) {
       const message = cleanTask([card.title, details, extra].filter(Boolean).join('\n\n'));
       const { error } = await ctx.agents.deliver(target.id, message, { meta: { cwd, cardId: card.id } });
       if (error) return error;
-      setCardRun(cwd, card.id, 'queued');
+      setCardRun(cwd, card.id, 'queued', {}, target.id);
       return null;
     } finally {
       startingCards.delete(card.id);
@@ -360,13 +425,21 @@ function activate(ctx) {
     return result;
   }
 
-  function setCardRun(cwd, cardId, state, extra = {}) {
+  // agentId: whose run it is (the card moves only while it is in their row, see stageForRun).
+  function setCardRun(cwd, cardId, state, extra = {}, agentId = null) {
     const card = findCard(cwd, cardId);
     if (!card) return;
+    // A card moved to another row, or back to To do, lost its run (moveCard): the rest of that
+    // run doesnt touch it anymore. Only a new delivery (queued) starts one.
+    if (!card.run && state !== 'queued') return;
     const wasWorking = statusOf(card) === 'in_progress';
+    const before = placeOf(card);
+    const stage = stageForRun(card, state, agentId || card.column);
     card.run = { ...extra, state, at: new Date().toISOString() };
-    const stage = stageForRun(card, state);
-    if (stage) card.stage = stage;
+    if (stage) {
+      card.stage = stage;
+      logCard(cwd, card, 'move', 'run', { from: before, to: placeOf(card), agent: agentId || card.column });
+    }
     if (state === 'running' && isOwnerColumn(card.column) && card.column !== 'me' && !card.activeAt) takeCard(card, card.column);
     if (wasWorking && statusOf(card) !== 'in_progress') {
       releaseCard(card, card.column);
@@ -388,10 +461,10 @@ function activate(ctx) {
     if (owner !== ctx.id || !meta?.cardId) return;
     if (state === 'failed') {
       // A task passed by another agent that did not arrive: its card goes away.
-      if (meta.delegated) deleteCard(meta.cwd, meta.cardId);
+      if (meta.delegated) deleteCard(meta.cwd, meta.cardId, 'app');
       return pushBoard(meta.cwd);
     }
-    setCardRun(meta.cwd, meta.cardId, state, tokens ? { tokens } : {});
+    setCardRun(meta.cwd, meta.cardId, state, tokens ? { tokens } : {}, agentId);
     if (state === 'review') passCardOn(agentId, meta, lastMessage);
   });
 
@@ -414,6 +487,7 @@ function activate(ctx) {
     }
     takeCard(card, target.id);
     saveBoard(target.cwd, [...cardsOf(target.cwd), card]);
+    logCard(target.cwd, card, 'add', sender.id, { to: placeOf(card) });
     pushBoard(target.cwd);
     return { cwd: target.cwd, cardId: card.id, delegated: true };
   });
@@ -437,7 +511,7 @@ function activate(ctx) {
       if (rest.length) c.handoff = rest;
       else delete c.handoff;
       // To the next agent's To do; to you, Ready to review.
-      moveCard(meta.cwd, c.id, next, undefined, { stage: next === 'me' ? 'review' : 'todo' });
+      moveCard(meta.cwd, c.id, next, undefined, { stage: next === 'me' ? 'review' : 'todo', by: 'handoff' });
       if (next !== 'me') c.handoffNote = t('handoff.note', { name: ender?.name || '?', reply: clip(said) || t('handoff.empty') });
       c.from = ender?.name || c.from;
       touch(meta.cwd);
@@ -460,9 +534,11 @@ function activate(ctx) {
     let changed = false;
     for (const card of cardsOf(cwd)) {
       if (card.column !== id) continue;
+      const before = placeOf(card);
       card.column = 'todo';
       delete card.stage;
       delete card.startedAt;
+      logCard(cwd, card, 'move', 'app', { from: before, to: placeOf(card), why: 'agentGone' });
       changed = true;
     }
     if (changed) saveBoard(cwd, cardsOf(cwd));
@@ -693,7 +769,7 @@ function activate(ctx) {
     delete card.jira.error;
     const column = jira.columnFor(issue.status, card.column, doneStatus);
     // Card being handed to an agent now: it moves on the next sync.
-    if (column !== card.column && !startingCards.has(card.id)) moveCard(cwd, card.id, column);
+    if (column !== card.column && !startingCards.has(card.id)) moveCard(cwd, card.id, column, undefined, { by: 'jira' });
   }
 
   async function syncJiraOffice(conn, cwd, cfg) {
@@ -769,7 +845,7 @@ function activate(ctx) {
       card.jira.error = err.code || 'http';
       // Back to the column that matches the status there (no new transition).
       const back = jira.statusMatches(card.jira.status, from, doneStatus) ? from : jira.columnFor(card.jira.status, from, doneStatus);
-      if (card.column === column && cardsOf(cwd).includes(card)) moveCard(cwd, card.id, back);
+      if (card.column === column && cardsOf(cwd).includes(card)) moveCard(cwd, card.id, back, undefined, { by: 'jira' });
       else store.save(cwd, cardsOf(cwd));
     }
     pushBoard(cwd);
@@ -787,13 +863,20 @@ function activate(ctx) {
   ctx.handle('details', (cwd, id) => (findCard(cwd, id)?.hasDetails ? store.readDetails(id) : ''));
   ctx.handle('save', (cwd, id, card) => saveCard(cwd, id, card || {}));
   // The board's drag and drop: column and, for a person's row, the cell (stage) or whose Done (doneBy).
-  ctx.handle('move', (cwd, id, column, beforeId, where) => moveCard(cwd, id, column, beforeId, where || {}));
-  ctx.handle('start', (cwd, id) => startCard(cwd, id));
+  ctx.handle('move', (cwd, id, column, beforeId, where) => {
+    const { stage, doneBy } = where || {};
+    return moveCard(cwd, id, column, beforeId, { stage, doneBy, by: 'you' });
+  });
+  ctx.handle('start', (cwd, id) => startAndPush(cwd, id));
   ctx.handle('delete', (cwd, id) => {
     const card = findCard(cwd, id);
     if (card && !jiraDeletable(card)) return cardsOf(cwd);
-    return deleteCard(cwd, id);
+    return deleteCard(cwd, id, 'you');
   });
+  // What happened to one card, the latest first (the card's History).
+  ctx.handle('history', (cwd, id) => store.readLog(cwd, (e) => e.card === id, 30).map(({ saved, ...e }) => e));
+  ctx.handle('deleted', (cwd) => deletedCards(cwd));
+  ctx.handle('restore', (cwd, id) => restoreCard(cwd, String(id)));
 
   // Office settings of the board: automatic queue and the Jira filter.
   ctx.handle('officeSettings', (cwd) => ({ ...settingsOf(cwd) }));
@@ -913,7 +996,7 @@ function activate(ctx) {
     run: (caller, { title, details, assignee }) => {
       const cwd = caller.cwd;
       const owner = assignee === undefined || assignee === '' ? null : personId(cwd, assignee);
-      const card = addCard(cwd, title, { details, column: owner || 'todo' });
+      const card = addCard(cwd, title, { details, column: owner || 'todo', by: caller.id });
       if (!card) throw new Error('The title is empty.');
       pushBoard(cwd); // the board can be open
       const where = owner ? `the To do of ${boardPeople(cwd).find((p) => p.id === owner).name}` : 'the Backlog';
@@ -961,7 +1044,7 @@ function activate(ctx) {
   ctx.mcp.tool({
     name: 'move_task',
     description:
-      "Move a card on your office's task board, to the end of its new place. status: \"backlog\" (nobody has it), \"todo\", \"in_progress\", \"review\" (ready for the user to review) or \"done\". assignee: \"me\" (the user) or an agent id from list_tasks; leave it out to keep the card with whoever has it now (a card in the Backlog needs one). Moving does not start the task, the user starts it from the board; a started card goes to In progress and then to Ready to review by itself when the agent finishes. Workflow for your own cards: move a card to \"in_progress\" when you start working on it (it shows as what you are doing now), and to \"review\" as soon as it is finished, before starting the next one. Keep only the card you are working on now in In progress. Use \"done\" only for work that needs no review. A card that comes from Jira also moves its Jira issue: Backlog -> To Do, a person's row -> In Progress, Done -> the office's review status (In Review).",
+      "Move a card on your office's task board, to the end of its new place. status: \"backlog\" (nobody has it), \"todo\", \"in_progress\", \"review\" (ready for the user to review) or \"done\". assignee: \"me\" (the user) or an agent id from list_tasks; leave it out to keep the card with whoever has it now (a card in the Backlog needs one). Moving does not start the task, the user starts it from the board; a started card goes to In progress and then to Ready to review by itself when the agent finishes. Workflow for your own cards: move a card to \"in_progress\" when you start working on it (it shows as what you are doing now), and to \"review\" as soon as it is finished, before starting the next one. Keep only the card you are working on now in In progress. You can't mark a card as done: \"done\" from you puts it in Ready to review, and the user moves it to Done after checking it. Never delete a card to tidy up the board; the user decides what leaves it. A card that comes from Jira also moves its Jira issue: Backlog -> To Do, a person's row -> In Progress, Done -> the office's review status (In Review).",
     inputSchema: {
       type: 'object',
       properties: {
@@ -978,13 +1061,19 @@ function activate(ctx) {
       if (!STATUSES.includes(status)) throw new Error(`Unknown status "${status}". Use one of: ${STATUSES.join(', ')}.`);
       if (startingCards.has(card.id)) throw new Error('This card is being delivered to an agent right now. Try again in a moment.');
       let where = STATUS_NAMES.backlog;
-      if (status === 'backlog') moveCard(cwd, card.id, 'todo');
+      let note = '';
+      if (status === 'backlog') moveCard(cwd, card.id, 'todo', undefined, { by: caller.id });
       else {
         const current = ownerOf(card);
         const owner = assignee ? personId(cwd, assignee) : current && isPerson(cwd, current) ? current : null;
         if (!owner) throw new Error(`"${card.title}" is in the Backlog, so pass an assignee ("me" or an agent id from list_tasks).`);
-        if (status === 'done') moveCard(cwd, card.id, 'done', undefined, { doneBy: owner });
-        else moveCard(cwd, card.id, owner, undefined, { stage: status });
+        // Done is the user's call: finished work goes to Ready to review, where they check it.
+        if (status === 'done' && card.column !== 'done') {
+          status = 'review';
+          note = ' Agents cant mark cards as done: finished work goes to Ready to review, and the user moves it to Done after checking it.';
+        }
+        if (status === 'done') moveCard(cwd, card.id, 'done', undefined, { doneBy: owner, by: caller.id });
+        else moveCard(cwd, card.id, owner, undefined, { stage: status, by: caller.id });
         where = `${STATUS_NAMES[status]} of ${boardPeople(cwd).find((p) => p.id === owner).name}`;
         // The agent took the card: it is the one it is on now.
         if (status === 'in_progress' && owner === caller.id) {
@@ -999,7 +1088,7 @@ function activate(ctx) {
       const nudge = others.length
         ? ` You also have ${others.length} other card(s) in In progress: ${others.slice(0, 5).map((c) => `"${c.title}" (${c.id})`).join(', ')}${others.length > 5 ? ', ...' : ''}. Keep only the card you are working on now in In progress: move the finished ones to "review" and the ones you have not started back to "todo".`
         : '';
-      return `Moved "${card.title}" to ${where}.${synced}${nudge}`;
+      return `Moved "${card.title}" to ${where}.${note}${synced}${nudge}`;
     },
   });
 
@@ -1018,9 +1107,9 @@ function activate(ctx) {
       const card = boardCard(cwd, card_id);
       if (startingCards.has(card.id)) throw new Error('This card is being delivered to an agent right now. Try again in a moment.');
       if (!jiraDeletable(card)) throw new Error(`"${card.title}" comes from Jira (${card.jira.key}) and can't be deleted here. It leaves the board on its own when the issue leaves the office's Jira filter. You can move it with move_task.`);
-      deleteCard(cwd, card.id);
+      deleteCard(cwd, card.id, caller.id);
       pushBoard(cwd);
-      return `Deleted "${card.title}".`;
+      return `Deleted "${card.title}". The user can restore it from the board.`;
     },
   });
 
@@ -1143,7 +1232,7 @@ function activate(ctx) {
       if (!card) return null;
       if (startingCards.has(id)) return { error: 'busy' };
       if (!boardColumns(cwd).some((c) => c.id === column)) return { error: 'failed' };
-      moveCard(cwd, id, column, undefined, { stage });
+      moveCard(cwd, id, column, undefined, { stage, by: 'you' });
       pushBoard(cwd);
       return { ok: true };
     });
@@ -1152,7 +1241,7 @@ function activate(ctx) {
       if (!card) return null;
       if (startingCards.has(id)) return { error: 'busy' };
       if (!jiraDeletable(card)) return { error: 'readOnly' };
-      deleteCard(cwd, id);
+      deleteCard(cwd, id, 'you');
       pushBoard(cwd);
       return { ok: true };
     });

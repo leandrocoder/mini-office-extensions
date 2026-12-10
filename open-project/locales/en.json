@@ -1,0 +1,8 @@
+{
+  "open": "Open {name} in {app}",
+  "files": "Files",
+  "error.noProject": "No office open. Pick one on the top bar first.",
+  "error.failed": "Could not open the project in {app}",
+  "error.folder": "The office's folder doesnt exist anymore.",
+  "error.noEditor": "VS Code was not found. Install it, or add its `code` command to the PATH (in VS Code: Shell Command: Install 'code' command in PATH)."
+}

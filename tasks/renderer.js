@@ -5,8 +5,9 @@
 // rename, drag to move, "Start" hands it to the agent of its row.
 //
 // Also: the office's task settings (automatic queue, Jira filter) and the Jira connection behind
-// the gear on the board, a tile, a box and the points in the office panel, confetti when a card
-// is done, "Board: <office>" in the palette (⌘P) and card hits in the search.
+// the gear on the board, a tile, a box and the points in the office panel, "Board: <office>" in
+// the palette (⌘P) and card hits in the search. A card's History and the board's Deleted list
+// read the office's log (main.js), where every move says who made it.
 // The data and everything that moves cards by itself is in main.js.
 MiniOffice.extension((ext) => {
   const { el, button } = ext.ui;
@@ -66,16 +67,12 @@ MiniOffice.extension((ext) => {
     refresh();
   }
 
-  // A card in Done that wasnt before: confetti.
-  function celebrate(cwd, cards) {
-    const before = boards[cwd];
-    if (!before) return;
-    const wasDone = new Set(before.filter((c) => c.column === 'done').map((c) => c.id));
-    if (cards.some((c) => c.column === 'done' && !wasDone.has(c.id))) ext.ui.confetti();
-  }
+  // Pushes from main.js per office. The answer of a change made here is older than a push that
+  // came while it was on the way, so it is dropped then (see boardDo).
+  const pushes = new Map(); // cwd -> count
 
   function applyPush({ cwd, cards, starting: ids, pending: cwds }) {
-    celebrate(cwd, cards);
+    pushes.set(cwd, (pushes.get(cwd) || 0) + 1);
     setBoard(cwd, cards);
     if (ids) starting = new Set(ids);
     if (cwds) {
@@ -173,11 +170,11 @@ MiniOffice.extension((ext) => {
 
   // The answer of a change on the board, if it is still open on the same office.
   async function boardDo(cwd, request) {
+    const seen = pushes.get(cwd) || 0;
     const cards = await request;
-    if (Array.isArray(cards)) {
-      setBoard(cwd, cards);
-      refresh();
-    }
+    if (Array.isArray(cards) && (pushes.get(cwd) || 0) === seen) setBoard(cwd, cards);
+    refresh();
+    return cards;
   }
 
   // The cells of a person's row, in screen order.
@@ -190,10 +187,21 @@ MiniOffice.extension((ext) => {
     const me = ext.me();
     // Who can get tasks: you, who belong to no office and so show on every board, and the
     // agents of the office.
-    return [
+    const people = [
       { id: 'me', title: `${meName()} (${t('board.meTag')})`, role: appT('me.role'), avatar: me.avatar },
       ...ext.agents.list(cwd).map((a) => ({ id: a.id, title: a.name, agent: a, role: a.profession, avatar: a.avatar })),
     ];
+    // main.js only keeps cards with people of the office, so a card of someone the window
+    // doesnt know (yet: the list loads after the board) keeps its row instead of jumping to the
+    // Backlog.
+    const known = new Set(people.map((p) => p.id));
+    for (const card of cardsOf(cwd)) {
+      if (card.column === 'todo' || card.column === 'done' || known.has(card.column)) continue;
+      known.add(card.column);
+      const agent = ext.agents.get(card.column);
+      people.push({ id: card.column, title: agent?.name || '…', agent: agent || undefined, role: agent?.profession, avatar: agent?.avatar });
+    }
+    return people;
   }
 
   function avatarImg(src) {
@@ -216,7 +224,8 @@ MiniOffice.extension((ext) => {
     where.id = 'board-path';
     where.title = cwd;
     const gear = button('link board-settings-btn', `⚙ ${t('settings.title')}`, () => openBoard(cwd, { settings: true }), t('settings.hint'));
-    head.append(title, where, el('span', 'spacer'), gear);
+    const trash = button('link board-deleted-btn', `🗑 ${t('board.deleted')}`, () => toggleDeleted(cwd, root), t('board.deletedHint'));
+    head.append(title, where, el('span', 'spacer'), trash, gear);
 
     const people = peopleOf(cwd);
     root.dataset.people = people.map((p) => p.id).join(',');
@@ -287,6 +296,56 @@ MiniOffice.extension((ext) => {
       add.focus();
       add.setSelectionRange(...caret);
     }
+  }
+
+  // ---------- Deleted cards and a card's history (the office's log in main.js) ----------
+
+  const nameOfPerson = (id) => (id === 'me' ? meName() : ext.agents.get(id)?.name || '?');
+  // Who did it: you, an agent, the agent's run, a hand-off, Jira or the app.
+  function whoText(entry) {
+    if (entry.by === 'you') return t('history.you');
+    if (entry.by === 'run') return t('history.run', { name: nameOfPerson(entry.agent) });
+    if (['handoff', 'jira', 'app'].includes(entry.by)) return t(`history.${entry.by}`);
+    return nameOfPerson(entry.by);
+  }
+  function placeText(place) {
+    if (!place || place.column === 'todo') return t('board.backlog');
+    if (place.column === 'done') return `${t('board.done')} · ${nameOfPerson(place.doneBy || 'me')}`;
+    return `${t(`board.stage.${place.stage || 'todo'}`)} · ${nameOfPerson(place.column)}`;
+  }
+  function historyText(entry) {
+    const who = whoText(entry);
+    if (entry.action === 'add') return t('history.added', { who, place: placeText(entry.to) });
+    if (entry.action === 'delete') return t('history.deletedBy', { who });
+    if (entry.action === 'restore') return t('history.restored', { who, place: placeText(entry.to) });
+    return t('history.moved', { who, from: placeText(entry.from), to: placeText(entry.to) });
+  }
+
+  async function toggleDeleted(cwd, root) {
+    const open = root.querySelector('.board-deleted');
+    if (open) return open.remove();
+    const panel = el('div', 'board-deleted');
+    root.querySelector('.board-bar').after(panel);
+    const paint = async () => {
+      const list = await ext.invoke('deleted', cwd);
+      const head = el('div', 'board-deleted-head');
+      head.append(el('strong', '', t('board.deletedTitle')), el('span', 'spacer'), button('link', '×', () => panel.remove(), appT('form.cancel')));
+      const rows = list.map((item) => {
+        const row = el('div', 'board-deleted-row');
+        const text = el('span', 'board-deleted-text');
+        text.append(el('span', 'board-deleted-title', item.title), el('span', 'hint', `${t('history.deletedBy', { who: whoText(item) })} · ${placeText(item.from)} · ${ext.ui.when(item.at)}`));
+        row.append(
+          text,
+          button('', t('board.restore'), async () => {
+            await boardDo(cwd, ext.invoke('restore', cwd, item.id));
+            paint();
+          }),
+        );
+        return row;
+      });
+      panel.replaceChildren(head, ...(rows.length ? rows : [el('p', 'hint', t('board.deletedEmpty'))]));
+    };
+    await paint();
   }
 
   const scrollsOf = (cwd) => {
@@ -526,9 +585,10 @@ MiniOffice.extension((ext) => {
   async function startCard(cwd, card, agent) {
     starting.add(card.id);
     refresh();
+    const seen = pushes.get(cwd) || 0;
     const { cards, error } = await ext.invoke('start', cwd, card.id);
     starting.delete(card.id);
-    setBoard(cwd, cards);
+    if ((pushes.get(cwd) || 0) === seen) setBoard(cwd, cards);
     refresh();
     if (error) alert(t(`board.startError.${error}`, { name: agent.name }));
   }
@@ -797,6 +857,10 @@ MiniOffice.extension((ext) => {
         <div class="handoff-steps c-handoff"></div>
         <p class="hint c-handoff-hint"></p>
       </div>
+      <div class="c-history" hidden>
+        <label class="c-history-label"></label>
+        <ul class="c-history-list"></ul>
+      </div>
       <div class="form-actions">
         <span class="spacer"></span>
         <button type="button" class="c-cancel"></button>
@@ -845,6 +909,7 @@ MiniOffice.extension((ext) => {
     set('.c-trigger-hint', 'board.triggerHint');
     set('.c-handoff-label', 'board.handoff');
     set('.c-handoff-hint', 'board.handoffHint');
+    set('.c-history-label', 'history.title');
     set('.c-cancel', 'form.cancel', true);
     set('.c-save', 'form.save', true);
   }
@@ -963,8 +1028,26 @@ MiniOffice.extension((ext) => {
     fillPlace(cwd, card);
     openedCard = { cwd, id: card.id, title: card.title, details, recurrence: rec, owner: cOwner.value, stage: cStage.value, repeat: repeatSnapshot(), nextInput: cNext.value };
     renderHandoff();
+    paintHistory(cwd, card.id);
     modal.classList.remove('hidden');
     cDetails.focus();
+  }
+
+  // Where the card has been and who moved it, the latest first.
+  async function paintHistory(cwd, id) {
+    const box = q('.c-history');
+    const list = q('.c-history-list');
+    box.hidden = true;
+    const entries = await ext.invoke('history', cwd, id).catch(() => []);
+    if (openedCard?.id !== id) return;
+    list.replaceChildren(
+      ...entries.slice(0, 12).map((e) => {
+        const li = el('li');
+        li.append(el('span', 'c-history-when', ext.ui.when(e.at)), el('span', '', historyText(e)));
+        return li;
+      }),
+    );
+    box.hidden = !entries.length;
   }
 
   function closeCardForm() {
@@ -987,15 +1070,15 @@ MiniOffice.extension((ext) => {
     const { cwd, id } = openedCard;
     try {
       const move = placeMove();
-      let cards = await ext.invoke('save', cwd, id, {
+      // main.js pushes the board after each change, so the answers are not needed here.
+      await ext.invoke('save', cwd, id, {
         title,
         details: cDetails.value,
         recurrence: formRecurrence(),
         trigger: cTrigger.value ? { type: cTrigger.value } : null,
         handoff: draftHandoff,
       });
-      if (move) cards = await ext.invoke('move', cwd, id, move[0], undefined, move[1]);
-      setBoard(cwd, cards);
+      if (move) await ext.invoke('move', cwd, id, move[0], undefined, move[1]);
       hideCardForm();
       refresh();
     } catch (err) {

@@ -1,0 +1,19 @@
+{
+  "id": "open-project",
+  "name": {
+    "en": "Open project",
+    "pt-BR": "Abrir projeto",
+    "es": "Abrir proyecto"
+  },
+  "version": "1.0.0",
+  "author": "Mini Office",
+  "description": {
+    "en": "Two buttons on the top bar that open the current office's folder in VS Code or in the Finder (Explorer on Windows, the file manager on Linux). Also in the command palette.",
+    "pt-BR": "Dois botões na barra de cima que abrem a pasta do escritório atual no VS Code ou no Finder (Explorer no Windows, gerenciador de arquivos no Linux). Também na paleta de comandos.",
+    "es": "Dos botones en la barra de arriba que abren la carpeta de la oficina actual en VS Code o en el Finder (Explorer en Windows, el gestor de archivos en Linux). También en la paleta de comandos."
+  },
+  "main": "main.js",
+  "renderer": "renderer.js",
+  "icon": "icon.svg",
+  "bar": "top"
+}

@@ -13,14 +13,20 @@ review** and **Done**.
 - In an agent's row, **Start task** hands the card to that agent as a request from you. If the
   agent is out of the office, the app starts it first.
 - The card follows the work: starting it moves it to In progress, and when the agent finishes it
-  goes to Ready to review. You move it to Done.
+  goes to Ready to review. You move it to Done. The agent's work only moves a card forward and only
+  while it is in that agent's row: a card you put back in To do, in Ready to review or with
+  someone else stays where you put it, even if the agent is still working.
 - Click a person's name to close or open their row. **Filter by person** shows only the rows you
   pick.
 - Each agent's row says what the agent is doing now: working, free, needs you or out of the
   office, the tool it is using and its current task. The card it is on now has a blue border
   ("Working on it now").
 - Done shows the last 5 cards of each person; **Show more** opens the rest.
-- The card dialog has **Assigned to** and **Status**, to move a card without dragging it.
+- The card dialog has **Assigned to** and **Status**, to move a card without dragging it, and
+  **History**: where the card has been and who moved it (you, an agent, the agent's work, a
+  hand-off, Jira or the app).
+- **Deleted** on the board lists the cards deleted from it (by you or by an agent), each with
+  **Restore**, which brings it back to where it was with its details.
 
 ## In the card
 
@@ -35,7 +41,8 @@ review** and **Done**.
 ## Cards the agents take themselves
 
 An agent working from its own conversation moves its cards with `move_task`: In progress when it
-starts one and Ready to review when it finishes. The card it moved to In progress last is the one
+starts one and Ready to review when it finishes. Agents can't mark a card as done: `done` from an
+agent puts it in Ready to review, and you move it to Done after checking it. The card it moved to In progress last is the one
 it is on now, and its title becomes the agent's current task (the line under its name); it clears
 when the card leaves In progress. If the agent leaves more than one card in In progress, the tool
 reminds it to move the finished ones on. These cards have no **Start task** button, since the agent
@@ -64,6 +71,11 @@ with `send_task` shows up in the other's In progress.
 
 `column` is `todo` (Backlog), `me` or an agent id (that person's row, with `stage`: `todo`,
 `in_progress` or `review`), or `done` (in the row of `doneBy`). See `stages.js`.
+
+Every change of place, every new card, deletion and restore is appended to the office's log
+(`log/<hash>.jsonl` in the extension's data folder) with who made it. A deleted card is kept whole
+there, details included; that is where **Restore** reads it from. The log keeps about 1 MB per
+office.
 
 ## Elsewhere in the app
 

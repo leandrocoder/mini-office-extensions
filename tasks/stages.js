@@ -30,12 +30,18 @@ function ownerOf(card) {
   return card.column;
 }
 
-// The stage a run puts the card in. Recurring and triggered cards run again and again, so they
-// stay where you put them. Anything else (stopped, failed): no change.
-function stageForRun(card, state) {
-  if (!isOwnerColumn(card.column) || card.recurrence || card.trigger) return null;
-  if (state === 'queued' || state === 'running' || state === 'waiting') return 'in_progress';
-  if (state === 'review') return 'review';
+// The stage a run of agentId puts the card in, or null for no change. A run only moves a card
+// forward (To do -> In progress -> Ready to review) and only while the card is in that agent's
+// row: a card you or the agent already put somewhere else stays there, even if the run is still
+// going or ends later. Recurring and triggered cards run again and again, so they stay where you
+// put them. Anything else (stopped, failed): no change.
+const BUSY = new Set(['queued', 'running', 'waiting']);
+function stageForRun(card, state, agentId) {
+  if (!isOwnerColumn(card.column) || card.column === 'me' || card.recurrence || card.trigger) return null;
+  if (agentId && card.column !== agentId) return null;
+  const now = statusOf(card);
+  if (BUSY.has(state)) return now === 'todo' ? 'in_progress' : null;
+  if (state === 'review') return now === 'todo' || now === 'in_progress' ? 'review' : null;
   return null;
 }
 

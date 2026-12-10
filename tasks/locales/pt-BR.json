@@ -214,5 +214,20 @@
   "board.doneMore": "Mostrar mais {n}",
   "board.doneLess": "Mostrar menos",
   "board.assignedTo": "Com quem",
-  "board.status": "Status"
+  "board.status": "Status",
+  "board.deleted": "Excluídas",
+  "board.deletedHint": "Tarefas excluídas deste quadro, para trazer de volta",
+  "board.deletedTitle": "Tarefas excluídas",
+  "board.deletedEmpty": "Nenhuma tarefa excluída.",
+  "board.restore": "Restaurar",
+  "history.title": "Histórico",
+  "history.you": "Você",
+  "history.run": "O trabalho de {name}",
+  "history.handoff": "O repasse",
+  "history.jira": "Jira",
+  "history.app": "Mini Office",
+  "history.added": "{who} adicionou em {place}",
+  "history.moved": "{who} moveu: {from} → {to}",
+  "history.deletedBy": "Excluída por {who}",
+  "history.restored": "{who} restaurou em {place}"
 }

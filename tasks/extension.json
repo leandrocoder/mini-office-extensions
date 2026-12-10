@@ -1,7 +1,7 @@
 {
   "id": "tasks",
   "name": "Tasks",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "author": "Mini Office",
   "description": {
     "en": "A task board per office: a Backlog, and one row per person (you and each agent) with To do, In progress, Ready to review and Done. Start a card and it goes to the agent and follows its work. Recurring cards, GitHub triggers, hand-offs between agents, an automatic queue and Jira issues as cards. Agents get the add_task, list_tasks, update_task, move_task and delete_task tools, and the board is on the phone too.",

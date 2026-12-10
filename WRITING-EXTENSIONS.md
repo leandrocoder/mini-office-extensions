@@ -102,7 +102,8 @@ Notes:
   "style": "style.css",
   "phone": "phone.js",
   "phoneStyle": "phone.css",
-  "icon": "icon.svg"
+  "icon": "icon.svg",
+  "bar": "activity"
 }
 ```
 
@@ -110,6 +111,11 @@ Notes:
 text per language. Files listed must exist inside the folder. `icon` is the extension's icon on the
 activity bar: an image in the folder (`.svg`, `.png`, `.jpg`, `.gif`, `.webp`; about 24×24, light
 strokes on transparent look best on the dark bar) or a short text such as an emoji.
+`bar` is where the extension's icons (its screen's icon and its `buttons.add` buttons) go:
+`"activity"`, the bar on the left (the default), or `"top"`, the top bar of the window, to the
+right of the search. It is only the starting point: the user can move them on the extension's
+details page (**Icons on**). Use `"top"` for a few quick actions that dont need a screen, like
+[Open project](open-project/). Older apps ignore it and keep everything on the left.
 
 ## Main part (`main.js`)
 
@@ -300,6 +306,13 @@ and a `side-item-label` and `side-item-count` inside.
   screen stays open.
   `view.open()`, `view.close()`, `view.isOpen()`, `view.rerender()`. `view.setBadge(text)` puts a
   small badge on the icon (e.g. how many are running); empty or 0 hides it.
+- `buttons.add({ icon, title, run })`: a button that runs something (no screen), on the extension's
+  bar (left or top, see `bar` in `extension.json`), after its screen's icon. `icon` is an image file
+  of the extension (`"open.svg"`), SVG markup (`"<svg ...>"`, use `stroke="currentColor"` so it
+  follows the bar's colors) or an emoji. `title` is shown on hover: a text or a function, called
+  again on `buttons.refresh()` (for example when the office changes). `buttons.bar()` says where
+  they are now (`'activity'` or `'top'`). Returns a function that removes the button. Check
+  `ext.buttons` before using it, older apps dont have it.
 - `side.set({ render, keep, leave })`: the extension's side bar (see above), with the same rules as
   the screen. `side.rerender()`, `side.isShown()`. It follows the **Side bar** place of the screen.
 - `palette.add(() => [{ icon, label, hint, run }])`: commands in the palette (⌘P). The function is
@@ -369,12 +382,13 @@ Return a function from the setup to clean up anything else when the extension is
 
 ### Places
 
-`view.set`, `palette.add` and `agentBar.add` put the extension in a place of the window (`view`,
-`palette`, `agentBar`). On its details page every extension gets a **Show in** checkbox for
+`view.set`, `buttons.add`, `palette.add` and `agentBar.add` put the extension in a place of the
+window (`view`, `buttons`, `palette`, `agentBar`). On its details page every extension gets a **Show in** checkbox for
 each place it uses, so the user can hide, for example, the agent page buttons and keep the icon on
 the side bar. All places start on. The choice is saved in `data/extensions.json` (`options`) and
 applied right away: the extension doesnt need to do anything, its icon, commands or buttons just
-come and go.
+come and go. An extension with a screen or buttons also gets **Icons on** (bar on the left or top
+bar), saved as `options.<id>.bar` when it differs from the manifest's `bar`.
 
 The window's Content Security Policy only lets scripts, styles, images and fonts come from the app
 and from `mo-ext://`; a window part cannot load code from the internet.

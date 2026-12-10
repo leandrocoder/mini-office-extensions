@@ -214,5 +214,20 @@
   "board.doneMore": "Show {n} more",
   "board.doneLess": "Show less",
   "board.assignedTo": "Assigned to",
-  "board.status": "Status"
+  "board.status": "Status",
+  "board.deleted": "Deleted",
+  "board.deletedHint": "Cards deleted from this board, to bring back",
+  "board.deletedTitle": "Deleted cards",
+  "board.deletedEmpty": "No deleted cards.",
+  "board.restore": "Restore",
+  "history.title": "History",
+  "history.you": "You",
+  "history.run": "{name}'s work",
+  "history.handoff": "The hand-off",
+  "history.jira": "Jira",
+  "history.app": "Mini Office",
+  "history.added": "{who} added it to {place}",
+  "history.moved": "{who} moved it: {from} → {to}",
+  "history.deletedBy": "Deleted by {who}",
+  "history.restored": "{who} restored it to {place}"
 }
