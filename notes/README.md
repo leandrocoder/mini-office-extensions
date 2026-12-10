@@ -34,3 +34,8 @@ their office, or also the notes of other offices. They only touch notes of other
 
 Turning this extension off takes all of this out of the app. The notes stay in
 `data/extension-data/notes/` and are back when you turn it on.
+
+## For other extensions
+
+Other extensions can read and write notes with `ctx.extensions.call('notes', ...)`: `notes(cwd)` and
+`setNote(cwd, id, text, { author })`. See WRITING-EXTENSIONS.md in this repo.

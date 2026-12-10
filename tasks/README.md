@@ -44,3 +44,10 @@ shows up as a card in the other's column.
 
 Turning this extension off takes all of this out of the app. The data stays in
 `data/extension-data/tasks/` and is back when you turn it on.
+
+## For other extensions
+
+Other extensions can read and change the boards with `ctx.extensions.call('tasks', ...)`:
+`boards()`, `board(cwd)`, `card(cwd, id)`, `addCard(cwd, { title, details, column, start })`,
+`editCard(cwd, id, { title, details })`, `moveCard(cwd, id, column)`, `startCard(cwd, id)` and
+`deleteCard(cwd, id)`. See WRITING-EXTENSIONS.md in this repo.

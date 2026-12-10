@@ -52,7 +52,33 @@ my-ext/
   renderer.js      optional, window
   style.css        optional, window
   locales/en.json  optional, texts (en is the fallback; add pt-BR.json, es.json...)
+  package.json     optional, npm packages for main.js
 ```
+
+### npm packages
+
+`main.js` can use npm packages. List them in `dependencies` of a `package.json` next to
+`extension.json`:
+
+```json
+{ "name": "my-ext", "private": true, "dependencies": { "qrcode": "^1.5.4" } }
+```
+
+Before `main.js` starts, the app runs `npm install --omit=dev --ignore-scripts` in the extension's own
+folder (`npm ci` when there is a `package-lock.json`), with the npm of the computer. The packages go
+to the extension's `node_modules`, nothing is shared with the app or with other extensions, and the
+app is not rebuilt. They install again only when `package.json` or the lock changes. Installing from
+a repo or a folder skips `node_modules`, so they always install on the person's computer.
+
+Notes:
+
+- Only `dependencies` install, not `devDependencies` (keep your test tools there).
+- Install scripts of packages never run (`--ignore-scripts`), so packages that compile native code
+  on install do not work. Plain JavaScript packages do.
+- When npm is not installed or the install fails, the extension does not start and the error shows on
+  its page in **Extensions**. **Reload** tries again.
+- The window part (`renderer.js`) runs in the page and cannot `require` packages. Bundle what it needs
+  into a file of the extension, or ask `main.js` with `invoke`.
 
 `extension.json`:
 
@@ -112,10 +138,12 @@ module.exports = {
 - `agents.onDelegate(fn)`: an agent passed a task to another with `send_task`. `fn({ sender,
   target, task })` returns a `meta` to follow that run (it shows up in `run` events) or null.
 - `me()`: `{ name }` of the person using the app.
-- `mcp.tool({ name, description, inputSchema, run(caller, args) })`: a tool every agent gets in
-  the Mini Office MCP server. `caller` is `{ id, name, cwd }` of the agent; return the text of the
-  answer, or throw an `Error` with the message the agent should see. `description` can also be a function
-  `(caller) => text`, for a text that changes per agent.
+- `mcp.tool({ name, description, inputSchema, run(caller, args), visible? })`: a tool the agents
+  get in the Mini Office MCP server. `caller` is `{ id, name, cwd, profession }` of the agent; return
+  the text of the answer, or throw an `Error` with the message the agent should see. `description`
+  can also be a function `(caller) => text`, for a text that changes per agent. `visible(caller)`
+  returning `false` hides the tool from that agent (e.g. only the one whose profession is
+  coordination); it is checked again on every call.
 - `agents.artifactsDir(id)` (the agent's folder for the pages it makes, created on demand),
   `agents.artifactsRoot()`, `agents.uploadsDir(id)` (files sent from the phone) and
   `agents.claudeSessionFiles(id)` (the `.jsonl` of its Claude Code sessions).
@@ -145,6 +173,58 @@ module.exports = {
     ended first) or `failed` (it did not arrive).
 - `onDispose(fn)`: runs when the extension is turned off, reloaded or uninstalled.
 - `log(...args)`: `console.log` with the extension id.
+
+### Controlling the agents
+
+The same things the phone can do, from `main.js`. They return `{ ok }` or `{ error }`, and `null`
+when there is no agent with that id.
+
+- `agents.start(id, { resume })`: opens the agent (`resume: true` continues its last conversation).
+- `agents.stop(id)`: ends it.
+- `agents.answer(id, allow)`: answers the permission request it shows. Resolves to an error text or
+  `null`.
+- `agents.choose(id, n)`: picks option `n` (1, 2...) of the menu on its screen. It moves to the option,
+  checks the screen and only then presses Enter.
+- `agents.keys(id, { key })` or `agents.keys(id, { text })`: a key on its terminal (`enter`, `esc`,
+  `up`, `down`, `left`, `right`, `tab`, `shiftTab`, `ctrlC`, `backspace`) or typed text, without Enter
+  at the end.
+- `agents.screen(id, { lines })`: what its terminal shows now: `{ running, text, menu, tool, waiting,
+  attention }`. `text` is the last `lines` lines (80 by default, up to 300). `menu` is the open
+  options menu or `null`, `tool` the permission it asks for, `waiting` is true when it answered and
+  waits for you, and `attention` is `reply`, `approval`, `question` or `null`.
+- `agents.profile(id)`: `{ name, cwd, office, profession, instructions, appearance, provider, model,
+  effort, command, parked }`.
+- `agents.update(id, patch)`: changes some fields of the profile (`name`, `profession`,
+  `instructions`, `provider`, `model`, `effort`, `command`, `appearance`). Changing the tool, model or
+  command restarts an agent that is working: `{ ok, restarted }`.
+- `agents.create({ cwd, name, profession, instructions, provider, model, effort, command })`: hires
+  an agent in an office that exists. It starts working like one hired in the app: `{ ok, id }`.
+- `agents.options()`: what the profile accepts: `{ offices, providers, models, efforts, defaults }`.
+- `agents.tokens(id)`: tokens of the agent's conversations (today, by day, the session).
+- `usage.accounts()`: the usage of each Claude and Codex account the app shows at the bottom (the
+  5-hour and weekly windows): `{ [account]: { provider, status, label, email, plan, windows,
+  updatedAt } }`. `usage.onChange(fn)` calls `fn(accounts)` when it changes.
+- `clock.days(agentId)`: milliseconds the agent worked per day (`{ 'YYYY-MM-DD': ms }`, the last 70
+  days). `clock.workedInMonth(agentId, month?)`: the total of a month (`'YYYY-MM'`).
+
+### Talking to other extensions
+
+- `expose(name, fn)`: a function other extensions can call. Keep the arguments and the result plain
+  JSON-like values.
+- `extensions.call(id, name, ...args)`: calls what extension `id` exposed. Returns a promise that
+  rejects with `err.code === 'unavailable'` when that extension is not installed, is turned off or
+  does not expose `name`, so check for it.
+- `extensions.has(id, name?)`: whether extension `id` is running (and exposes `name`).
+
+The official extensions expose:
+
+- `tasks`: `boards()`, `board(cwd)`, `card(cwd, id)` (with `details`, `agentId`, `handoff`),
+  `addCard(cwd, { title, details, column, start })`, `editCard(cwd, id, { title, details })`,
+  `moveCard(cwd, id, column)`, `startCard(cwd, id)`, `deleteCard(cwd, id)`. Columns are `todo`, `me`,
+  an agent id of the office or `done`.
+- `notes`: `notes(cwd)` and `setNote(cwd, id, text, { author })`. Without `id` it creates a note
+  (yours, or the agent's when `author` is an agent id of the office); with `id` it changes the text,
+  and an empty text deletes it.
 
 Everything registered through `ctx` goes away when the extension is turned off.
 
@@ -189,6 +269,8 @@ and a `side-item-label` and `side-item-count` inside.
 
 - `id`, `t(key, vars)` (extension texts), `appT(key, vars)` (app texts), `locale()`
 - `invoke(channel, ...args)`: calls `ctx.handle` in `main.js`, returns a promise.
+- `extensions.call(id, name, ...args)`: what another extension exposed (see *Talking to other
+  extensions*).
 - `on(channel, cb)`: events from `ctx.send`.
 - `view.set({ title, render, keep, leave, escape })`: the extension's screen (see above). `render(body)`
   gets the empty body of the screen; it is called when the screen opens and on `view.rerender()`.

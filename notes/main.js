@@ -289,14 +289,15 @@ function activate(ctx) {
     },
   });
 
-  // ---------- Phone ----------
+  // ---------- Phone, and other extensions ----------
 
-  ctx.remote.handle('notes', (cwd, known) => {
+  const readNotes = (cwd, known) => {
     if (!known && !notes[cwd]) return null;
     return { cwd, notes: officeNotes(cwd).map((n) => ({ ...n, authorName: authorName(n) })) };
-  });
+  };
+  ctx.remote?.handle('notes', readNotes);
   // Without id it creates a note of yours; with id it changes the text (empty text deletes it).
-  ctx.remote.handle('setNote', (cwd, id, rawText, known) => {
+  const writeNote = (cwd, id, rawText, known) => {
     if (!known && !notes[cwd]) return null;
     const text = cleanText(rawText);
     if (!id) {
@@ -307,7 +308,25 @@ function activate(ctx) {
     if (!note) return null;
     setText(cwd, note, text);
     return { ok: true, id: note.id };
-  });
+  };
+  ctx.remote?.handle('setNote', writeNote);
+
+  // For other extensions (ctx.extensions.call('notes', name, ...args)). A new note can be signed
+  // by an agent of the office (author: its id); without it the note is yours.
+  if (ctx.expose) {
+    const known = (cwd) => (ctx.offices?.list() || []).some((o) => o.cwd === cwd);
+    ctx.expose('notes', (cwd) => readNotes(cwd, known(cwd))?.notes || []);
+    ctx.expose('setNote', (cwd, id, text, { author } = {}) => {
+      const agent = author && author !== 'me' ? ctx.agents.get(author) : null;
+      if (!id && agent) {
+        const clean = cleanText(text);
+        if (!clean.trim()) return { ok: true };
+        if (!known(cwd) && !notes[cwd]) return null;
+        return { ok: true, id: create(cwd, agent.id, agent.name, clean).id };
+      }
+      return writeNote(cwd, id, text, known(cwd));
+    });
+  }
 }
 
 module.exports = { activate, cleanText };

@@ -918,9 +918,16 @@ function activate(ctx) {
     return hits;
   });
 
-  // ---------- Phone ----------
+  // ---------- Phone, and other extensions ----------
+  // The same functions serve the phone (ctx.remote) and other extensions (ctx.expose, called with
+  // ctx.extensions.call('tasks', name, ...args)).
 
-  if (ctx.remote) {
+  {
+    const handlers = {};
+    const phone = (name, fn) => {
+      handlers[name] = fn;
+      ctx.remote?.handle(name, fn);
+    };
     const phoneCard = (cwd, c, known) => ({
       id: c.id,
       title: c.title,
@@ -940,7 +947,7 @@ function activate(ctx) {
       readOnly: !!c.jira,
       deletable: jiraDeletable(c),
     });
-    ctx.remote.handle('boards', (phoneOffices) => ({
+    phone('boards', (phoneOffices) => ({
       // Every office the phone shows, with or without cards: you can add the first card there.
       offices: [...new Set([...phoneOffices, ...Object.keys(boards)])].map((cwd) => {
         const columns = boardColumns(cwd);
@@ -948,13 +955,13 @@ function activate(ctx) {
         return { cwd, name: officeName(cwd), columns, cards: cardsOf(cwd).map((c) => phoneCard(cwd, c, known)) };
       }),
     }));
-    ctx.remote.handle('startCard', async (cwd, id) => {
+    phone('startCard', async (cwd, id) => {
       if (!findCard(cwd, id)) return null;
       const { error } = await startAndPush(cwd, id);
       return error ? { error } : { ok: true };
     });
     // One card with its details and progress: who has it and whether it ran.
-    ctx.remote.handle('card', (cwd, id) => {
+    phone('card', (cwd, id) => {
       const card = findCard(cwd, id);
       if (!card) return null;
       const agent = columnAgent(cwd, card);
@@ -967,7 +974,7 @@ function activate(ctx) {
     });
     // New card from the phone. column: 'todo', 'me' or an agent of the office; start: hand it
     // to that agent right away.
-    ctx.remote.handle('addCard', async (cwd, { title, details, column = 'todo', start = false } = {}, allowed = false) => {
+    phone('addCard', async (cwd, { title, details, column = 'todo', start = false } = {}, allowed = false) => {
       if (!allowed && !boards[cwd]) return { error: 'noOffice' };
       const card = addCard(cwd, title, { details, column });
       if (!card) return { error: 'empty' };
@@ -978,7 +985,7 @@ function activate(ctx) {
       }
       return { ok: true, id: card.id };
     });
-    ctx.remote.handle('editCard', (cwd, id, { title: rawTitle, details } = {}) => {
+    phone('editCard', (cwd, id, { title: rawTitle, details } = {}) => {
       const card = findCard(cwd, id);
       if (!card) return null;
       if (card.jira) return { error: 'readOnly' };
@@ -991,7 +998,7 @@ function activate(ctx) {
       return { ok: true };
     });
     // Assigns the card: moves it to that column (the end of it), like dragging it in the app.
-    ctx.remote.handle('moveCard', (cwd, id, column) => {
+    phone('moveCard', (cwd, id, column) => {
       const card = findCard(cwd, id);
       if (!card) return null;
       if (startingCards.has(id)) return { error: 'busy' };
@@ -1000,7 +1007,7 @@ function activate(ctx) {
       pushBoard(cwd);
       return { ok: true };
     });
-    ctx.remote.handle('deleteCard', (cwd, id) => {
+    phone('deleteCard', (cwd, id) => {
       const card = findCard(cwd, id);
       if (!card) return null;
       if (startingCards.has(id)) return { error: 'busy' };
@@ -1009,6 +1016,26 @@ function activate(ctx) {
       pushBoard(cwd);
       return { ok: true };
     });
+
+    // For other extensions. Offices are the app's (and any with a board); cards look like the
+    // phone's, with their details on card().
+    if (ctx.expose) {
+      const officeCwds = () => (ctx.offices?.list() || []).map((o) => o.cwd);
+      const known = (cwd) => officeCwds().includes(cwd) || !!boards[cwd];
+      ctx.expose('boards', () => handlers.boards(officeCwds()).offices);
+      ctx.expose('board', (cwd) => handlers.boards(known(cwd) ? [cwd] : []).offices.find((o) => o.cwd === cwd) || null);
+      ctx.expose('card', (cwd, id) => {
+        const card = findCard(cwd, id);
+        if (!card) return null;
+        const columns = new Set(boardColumns(cwd).map((c) => c.id));
+        return { ...phoneCard(cwd, card, columns), ...handlers.card(cwd, id) };
+      });
+      ctx.expose('addCard', (cwd, body) => handlers.addCard(cwd, body || {}, known(cwd)));
+      ctx.expose('editCard', (cwd, id, body) => handlers.editCard(cwd, id, body || {}));
+      ctx.expose('moveCard', (cwd, id, column) => handlers.moveCard(cwd, id, column));
+      ctx.expose('startCard', (cwd, id) => handlers.startCard(cwd, id));
+      ctx.expose('deleteCard', (cwd, id) => handlers.deleteCard(cwd, id));
+    }
   }
 
   // ---------- Timers ----------
