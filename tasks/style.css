@@ -389,6 +389,7 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
+  padding-bottom: 48px;
   overflow: auto;
 }
 
@@ -515,7 +516,13 @@
 .lane-cell .cards {
   flex: none;
   max-height: 360px;
-  padding: 6px;
+  padding: 6px 6px 48px;
+}
+
+/* Empty room under the last card of every list, so a card dragged to the end has somewhere
+   to land even when the list scrolls. */
+.board-backlog .cards {
+  padding-bottom: 48px;
 }
 
 .lane-cell.stage-done .card {
