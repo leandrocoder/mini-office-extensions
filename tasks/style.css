@@ -36,10 +36,17 @@
   flex: 1;
 }
 
+/* The bar under the title: the filter, the new task box and who gets it. */
+.board-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 16px 10px;
+}
+
 #board-filter {
   position: relative;
   display: flex;
-  padding: 0 16px 10px;
 }
 
 .filter-button {
@@ -87,7 +94,7 @@
 .filter-panel {
   position: absolute;
   top: 32px;
-  left: 16px;
+  left: 0;
   z-index: 20;
   width: 260px;
   max-height: 360px;
@@ -151,6 +158,7 @@
   font-size: 11px;
 }
 
+/* Backlog on the left, the people's rows on the right. */
 #board-columns {
   flex: 1;
   min-height: 0;
@@ -158,11 +166,10 @@
   align-items: stretch;
   gap: 10px;
   padding: 0 16px 16px;
-  overflow-x: auto;
 }
 
 .board-column {
-  width: 230px;
+  width: 250px;
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
@@ -339,9 +346,12 @@
 }
 
 #board-add {
-  flex-shrink: 0;
-  margin: 0 8px 8px;
-  padding: 7px 9px;
+  flex: 1;
+  min-width: 160px;
+  max-width: 460px;
+  height: 28px;
+  box-sizing: border-box;
+  padding: 0 9px;
   font: inherit;
   color: var(--text);
   background: var(--hover);
@@ -357,6 +367,150 @@
 #board-add:focus {
   border-color: var(--accent);
   background: var(--bg);
+}
+
+#board-add-to {
+  height: 28px;
+  max-width: 200px;
+  font-size: 12px;
+}
+
+.board-backlog .column-role {
+  white-space: normal;
+}
+
+/* ---------- The people's rows: To do, In progress, Ready to review, Done ---------- */
+
+#board-lanes {
+  --lane-cols: repeat(4, minmax(190px, 1fr));
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow: auto;
+}
+
+.lanes-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: var(--lane-cols);
+  gap: 8px;
+  padding: 0 9px 2px;
+  background: var(--bg);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  user-select: none;
+}
+
+.lanes-head-cell {
+  padding: 4px 2px;
+}
+
+.lane {
+  flex-shrink: 0;
+  min-width: min-content;
+  background: var(--sidebar-bg);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+}
+
+.lane-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  min-height: 40px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.lane-head:hover {
+  background: var(--hover);
+}
+
+.lane-head img {
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  border-radius: 5px;
+  background: #23252b;
+  image-rendering: pixelated;
+}
+
+.lane-caret {
+  width: 10px;
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.lane-counts {
+  margin-left: auto;
+  display: flex;
+  gap: 4px;
+}
+
+.lane-count {
+  min-width: 18px;
+  padding: 1px 6px;
+  border-radius: 9px;
+  background: var(--hover);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
+  text-align: center;
+}
+
+.lane-count.stage-in_progress {
+  color: #79a8d9;
+}
+
+.lane-count.stage-review {
+  color: var(--ok);
+}
+
+.lane-cells {
+  display: grid;
+  grid-template-columns: var(--lane-cols);
+  gap: 8px;
+  padding: 0 8px 8px;
+}
+
+.lane-cell {
+  min-width: 0;
+  min-height: 52px;
+  display: flex;
+  flex-direction: column;
+  border: 1px dashed transparent;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.lane-cell.drop-target {
+  border-color: var(--accent);
+}
+
+.lane-cell .cards {
+  flex: none;
+  max-height: 360px;
+  padding: 6px;
+}
+
+.lane-cell.stage-done .card {
+  opacity: 0.75;
 }
 
 .card-start,
@@ -598,4 +752,8 @@
   width: 16px;
   text-align: center;
   color: var(--muted);
+}
+
+.board-column .column-count {
+  margin-left: auto;
 }

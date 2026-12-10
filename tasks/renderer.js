@@ -1,7 +1,8 @@
-// Tasks extension, window part: its own screen (icon on the left bar) with the offices on the
-// side bar and the board of the selected one in the center. Columns: To do, you, one per agent
-// of the office, Done. Click a card to open it (details, repeat, GitHub trigger, hand-off),
-// double click to rename, drag to move, "Start" hands it to the agent of its column.
+// Tasks extension, window part: its own screen (icon on the left bar) with the board of the
+// picked office in the center. On the left the Backlog (cards nobody has yet), on the right one
+// row per person (you and each agent of the office) with To do, In progress, Ready to review and
+// Done. Click a card to open it (details, repeat, GitHub trigger, hand-off), double click to
+// rename, drag to move, "Start" hands it to the agent of its row.
 //
 // Also: the office's task settings (automatic queue, Jira filter) and the Jira connection behind
 // the gear on the board, a tile, a box and the points in the office panel, confetti when a card
@@ -24,7 +25,9 @@ MiniOffice.extension((ext) => {
   let mode = 'board'; // 'board' | 'settings'
   let body = null; // the screen body while it is open
   let filterOpen = false;
-  const filters = new Map(); // cwd -> ids of the columns picked in the filter (empty = all)
+  const filters = new Map(); // cwd -> ids of the rows picked in the filter (empty = all)
+  const collapsed = new Set(); // "cwd\0person" of the rows closed on the board
+  let addTo = ''; // who gets the next card added on the board ('' = Backlog)
   let draggingCard = null; // id of the card being dragged
 
   const cardsOf = (cwd) => boards[cwd] || [];
@@ -163,14 +166,28 @@ MiniOffice.extension((ext) => {
     }
   }
 
-  function columnsOf(cwd) {
+  // The cells of a person's row, in screen order.
+  const STAGES = ['todo', 'in_progress', 'review', 'done'];
+  const isPersonColumn = (column) => column !== 'todo' && column !== 'done';
+  // Cell of a card in its row (main.js sets stage; this covers a card from an older copy).
+  const stageOf = (card) => (card.column === 'done' ? 'done' : ['todo', 'in_progress', 'review'].includes(card.stage) ? card.stage : 'todo');
+
+  function peopleOf(cwd) {
     const me = ext.me();
-    // Who can get tasks: the agents of the office and you, who belong to no office and so
-    // show on every board.
+    // Who can get tasks: you, who belong to no office and so show on every board, and the
+    // agents of the office.
     return [
       { id: 'me', title: `${meName()} (${t('board.meTag')})`, role: appT('me.role'), avatar: me.avatar },
       ...ext.agents.list(cwd).map((a) => ({ id: a.id, title: a.name, agent: a, role: a.profession, avatar: a.avatar })),
     ];
+  }
+
+  function avatarImg(src) {
+    const img = el('img');
+    img.alt = '';
+    img.draggable = false;
+    img.src = src;
+    return img;
   }
 
   function renderBoard(container, cwd) {
@@ -186,65 +203,101 @@ MiniOffice.extension((ext) => {
     const gear = button('link board-settings-btn', `⚙ ${t('settings.title')}`, () => openBoard(cwd, { settings: true }), t('settings.hint'));
     head.append(title, where, el('span', 'spacer'), gear);
 
-    const assignees = columnsOf(cwd);
+    const people = peopleOf(cwd);
     if (!filters.has(cwd)) filters.set(cwd, new Set());
     const picked = filters.get(cwd);
-    for (const id of picked) if (!assignees.some((c) => c.id === id)) picked.delete(id); // left the office
+    for (const id of picked) if (!people.some((c) => c.id === id)) picked.delete(id); // left the office
+    if (addTo && !people.some((p) => p.id === addTo)) addTo = '';
+
+    // The bar: the filter, and the new task box with who gets it.
+    const bar = el('div', 'board-bar');
     const filterEl = el('div');
     filterEl.id = 'board-filter';
-    renderFilter(filterEl, cwd, assignees, picked);
-
-    const todo = { id: 'todo', title: t('board.todo') };
-    const done = { id: 'done', title: t('board.done') };
-    // A card of an agent who left counts as To do. The filter only hides columns.
-    const known = new Set([todo, ...assignees, done].map((c) => c.id));
-    const columnOf = (card) => (known.has(card.column) ? card.column : 'todo');
-    const visible = [todo, ...assignees.filter((c) => !picked.size || picked.has(c.id)), done];
-
-    const oldCols = container.querySelector('#board-columns');
-    const scroll = new Map([...(oldCols?.querySelectorAll('.board-column') || [])].map((c) => [c.dataset.column, c.querySelector('.cards').scrollTop]));
+    renderFilter(filterEl, cwd, people, picked);
     const hadFocus = document.activeElement?.id === 'board-add';
-    const columnsEl = el('div');
-    columnsEl.id = 'board-columns';
-    const cards = cardsOf(cwd);
-    columnsEl.append(...visible.map((column) => renderColumn(cwd, column, cards.filter((card) => columnOf(card) === column.id))));
-    root.append(head, filterEl, columnsEl);
-    container.replaceChildren(root);
-    for (const col of columnsEl.children) col.querySelector('.cards').scrollTop = scroll.get(col.dataset.column) || 0;
-
     const add = el('input');
     add.id = 'board-add';
     add.type = 'text';
     add.maxLength = 300;
     add.autocomplete = 'off';
     add.placeholder = t('board.add');
+    const assign = el('select');
+    assign.id = 'board-add-to';
+    assign.title = t('board.addToHint');
+    assign.append(new Option(t('board.addToBacklog'), ''), ...people.map((p) => new Option(t('board.addToPerson', { name: p.agent ? p.title : meName() }), p.id)));
+    assign.value = addTo;
+    assign.addEventListener('change', () => {
+      addTo = assign.value;
+      add.focus();
+    });
     add.addEventListener('keydown', async (ev) => {
       if (ev.key !== 'Enter' || ev.isComposing) return;
       ev.preventDefault();
       const text = add.value.trim();
       if (!text) return;
       add.value = '';
-      await boardDo(cwd, ext.invoke('add', cwd, text));
-      const list = body?.querySelector('[data-column="todo"] .cards');
+      const column = addTo || 'todo';
+      await boardDo(cwd, ext.invoke('add', cwd, text, { column }));
+      const list = body?.querySelector(column === 'todo' ? '[data-column="todo"] .cards' : `[data-column="${CSS.escape(column)}"][data-stage="todo"] .cards`);
       if (list) list.scrollTop = list.scrollHeight;
       body?.querySelector('#board-add')?.focus();
     });
-    columnsEl.querySelector('[data-column="todo"]').append(add);
+    bar.append(filterEl, add, assign);
+
+    // A card of an agent who left is in the Backlog; a finished one, in the row of who did it
+    // (yours when that person is not here anymore). The filter only hides rows.
+    const known = new Set(people.map((p) => p.id));
+    const ownerOf = (card) => {
+      if (card.column === 'done') return known.has(card.doneBy) ? card.doneBy : 'me';
+      return known.has(card.column) ? card.column : null;
+    };
+    const cards = cardsOf(cwd);
+    const visible = people.filter((p) => !picked.size || picked.has(p.id));
+
+    const oldMain = container.querySelector('#board-columns');
+    const scroll = new Map([...(oldMain?.querySelectorAll('.cards') || [])].map((list) => [cellKey(list.parentElement), list.scrollTop]));
+    const lanesTop = oldMain?.querySelector('#board-lanes')?.scrollTop || 0;
+
+    const main = el('div');
+    main.id = 'board-columns';
+    const backlogCards = cards.filter((card) => ownerOf(card) === null);
+    const backlog = renderCell(cwd, { column: 'todo' }, backlogCards, null, 'board-column board-backlog');
+    const backlogHead = el('header');
+    const backlogLabel = el('div', 'column-label');
+    backlogLabel.append(el('span', 'column-name', t('board.backlog')), el('span', 'column-role', t('board.backlogHint')));
+    backlogHead.append(backlogLabel, el('span', 'column-count', String(backlogCards.length)));
+    backlog.prepend(backlogHead);
+
+    const lanes = el('div');
+    lanes.id = 'board-lanes';
+    const lanesHead = el('div', 'lanes-head');
+    lanesHead.append(...STAGES.map((stage) => el('div', `lanes-head-cell stage-${stage}`, t(`board.stage.${stage}`))));
+    lanes.append(lanesHead, ...visible.map((person) => renderLane(cwd, person, cards.filter((card) => ownerOf(card) === person.id))));
+    main.append(backlog, lanes);
+
+    root.append(head, bar, main);
+    container.replaceChildren(root);
+    lanes.scrollTop = lanesTop;
+    for (const list of main.querySelectorAll('.cards')) list.scrollTop = scroll.get(cellKey(list.parentElement)) || 0;
     if (hadFocus) add.focus();
   }
 
-  function renderColumn(cwd, { id, title, agent, role, avatar }, cards) {
-    const col = el('section', 'board-column');
-    col.dataset.column = id;
-    const head = el('header');
-    if (avatar) {
-      const img = el('img');
-      img.alt = '';
-      img.draggable = false;
-      img.src = avatar;
-      head.append(img);
-    }
-    const label = el('div', 'column-label');
+  const cellKey = (cell) => `${cell.dataset.column}\0${cell.dataset.stage || ''}\0${cell.dataset.owner || ''}`;
+
+  // A person's row: the name (click closes or opens it) and the four cells.
+  function renderLane(cwd, { id, title, agent, role, avatar }, cards) {
+    const key = `${cwd}\0${id}`;
+    const closed = collapsed.has(key);
+    const lane = el('section', `lane${closed ? ' closed' : ''}`);
+    lane.dataset.person = id;
+    const head = button('lane-head', '', () => {
+      if (!collapsed.delete(key)) collapsed.add(key);
+      refresh();
+    });
+    head.setAttribute('aria-expanded', String(!closed));
+    head.append(el('span', 'lane-caret', closed ? '▸' : '▾'));
+    if (avatar) head.append(avatarImg(avatar));
+    const label = el('span', 'column-label');
     const name = el('span', 'column-name', title);
     name.title = title;
     label.append(name);
@@ -253,12 +306,39 @@ MiniOffice.extension((ext) => {
       roleEl.title = role;
       label.append(roleEl);
     }
-    head.append(label, el('span', 'column-count', String(cards.length)));
+    const byStage = Object.fromEntries(STAGES.map((stage) => [stage, cards.filter((card) => stageOf(card) === stage)]));
+    const counts = el('span', 'lane-counts');
+    for (const stage of STAGES) {
+      if (!byStage[stage].length) continue;
+      const chip = el('span', `lane-count stage-${stage}`, String(byStage[stage].length));
+      chip.title = t(`board.stage.${stage}`);
+      counts.append(chip);
+    }
+    head.append(label, counts);
+    lane.append(head);
+    if (closed) return lane;
+    const cells = el('div', 'lane-cells');
+    cells.append(
+      ...STAGES.map((stage) =>
+        renderCell(cwd, stage === 'done' ? { column: 'done', owner: id } : { column: id, stage }, byStage[stage], agent, `lane-cell stage-${stage}`),
+      ),
+    );
+    lane.append(cells);
+    return lane;
+  }
+
+  // A place cards can be dropped in: the Backlog, or one cell of a person's row.
+  // where: { column, stage?, owner? } (owner: whose Done).
+  function renderCell(cwd, where, cards, agent, className) {
+    const cell = el('div', className);
+    cell.dataset.column = where.column;
+    if (where.stage) cell.dataset.stage = where.stage;
+    if (where.owner) cell.dataset.owner = where.owner;
     const list = el('div', 'cards');
-    list.append(...cards.map((card) => renderCard(cwd, card, agent)));
-    col.append(head, list);
-    setupColumnDrop(cwd, col, list, id);
-    return col;
+    list.append(...cards.map((card) => renderCard(cwd, card, card.column === 'done' ? null : agent)));
+    cell.append(list);
+    setupColumnDrop(cwd, cell, list, where);
+    return cell;
   }
 
   // One click opens the card; it waits a little because two clicks rename it.
@@ -350,7 +430,7 @@ MiniOffice.extension((ext) => {
     box.select();
   }
 
-  // Hands the card to the agent of its column. An agent out of the office starts first, so it can take a while.
+  // Hands the card to the agent of its row. An agent out of the office starts first, so it can take a while.
   async function startCard(cwd, card, agent) {
     starting.add(card.id);
     refresh();
@@ -468,7 +548,7 @@ MiniOffice.extension((ext) => {
     });
   }
 
-  function setupColumnDrop(cwd, col, list, column) {
+  function setupColumnDrop(cwd, col, list, where) {
     col.addEventListener('dragover', (ev) => {
       if (!draggingCard) return;
       ev.preventDefault();
@@ -490,11 +570,12 @@ MiniOffice.extension((ext) => {
       const below = cardBelow(list, ev.clientY);
       draggingCard = null;
       clearCardDrop();
-      boardDo(cwd, ext.invoke('move', cwd, id, column, below?.dataset.id));
+      const { column, stage, owner } = where;
+      boardDo(cwd, ext.invoke('move', cwd, id, column, below?.dataset.id, stage ? { stage } : owner ? { doneBy: owner } : {}));
     });
   }
 
-  // ---------- Filter: a checkbox per column, like in Jira. None checked = all. ----------
+  // ---------- Filter: a checkbox per person (row), like in Jira. None checked = all. ----------
 
   function filterOption(key, label, checked, onChange, { avatar, profession } = {}) {
     const row = el('label', 'filter-option');
@@ -986,7 +1067,7 @@ MiniOffice.extension((ext) => {
     const box = ext.ui.section(`📋 ${t('hub.board.title')}`, button('link', t('hub.board.open'), () => openBoard(cwd)));
     box.classList.add('tk-hub-box');
     const names = new Map(ext.agents.list(cwd).map((a) => [a.id, a.name]));
-    const columnName = (c) => (c === 'todo' ? t('board.todo') : c === 'me' ? meName() : names.get(c) || t('board.todo'));
+    const columnName = (c) => (c === 'todo' ? t('board.backlog') : c === 'me' ? meName() : names.get(c) || t('board.backlog'));
     const open = cards.filter((c) => c.column !== 'done');
     const counts = el('div', 'hub-counts');
     const byColumn = new Map();

@@ -1,9 +1,12 @@
 // Tasks extension, main process part: a task board per office, and everything that makes cards
 // move by themselves.
 //
-// - Cards: add, rename, details, move (drag), delete, start (hand it to the agent of its column).
+// - Cards: add, rename, details, move (drag), delete, start (hand it to the agent of its row).
+//   Where a card sits (Backlog, or a person's To do / In progress / Ready to review / Done) is
+//   explained in stages.js.
 // - Runs: a started card follows the agent (queued, running, waiting for you, done) through the
-//   app's run events. A task one agent passes to another (send_task) shows as a card too.
+//   app's run events, and moves to In progress and then Ready to review by itself. A task one
+//   agent passes to another (send_task) shows as a card too.
 // - Recurring cards (recurrence.js), GitHub triggers (triggers.js), Jira issues as cards
 //   (jira.js), hand-offs ("then to Ana, then to me") and the automatic queue per office.
 // - MCP tools for the agents: add_task, list_tasks, update_task, move_task, delete_task.
@@ -19,6 +22,7 @@ const recurrence = require('./recurrence');
 const triggers = require('./triggers');
 const jira = require('./jira');
 const { openBoardStore, repairBoards, atomicWrite } = require('./board-store');
+const { STAGES, STATUSES, isOwnerColumn, statusOf, ownerOf, stageForRun } = require('./stages');
 
 const CARD_TITLE_MAX = 300;
 const CARD_DETAILS_MAX = 100000;
@@ -64,6 +68,8 @@ function activate(ctx) {
 
   migrateFromApp();
   const boards = repairBoards(store.load(), isAgentOf);
+  // Boards from before the rows had cells: each card gets the cell its run puts it in.
+  for (const cards of Object.values(boards)) for (const card of cards) if (isOwnerColumn(card.column) && !STAGES.includes(card.stage)) card.stage = statusOf(card);
   let jiraConnData = loadJiraConn();
 
   // The app kept the boards, the office settings and the Jira connection before this
@@ -119,10 +125,11 @@ function activate(ctx) {
 
   const columnAgent = (cwd, card) => agentsOf(cwd).find((a) => a.id === card.column) || null;
 
-  // Columns of an office's board, in screen order.
+  // Who can have a card, in screen order: the Backlog (nobody), you, the agents, and Done.
+  // The phone and other extensions use these ids as the card's column.
   function boardColumns(cwd) {
     return [
-      { id: 'todo', name: 'To do' },
+      { id: 'todo', name: 'Backlog' },
       { id: 'me', name: ctx.me().name || 'User' },
       ...agentsOf(cwd).map((a) => ({ id: a.id, name: a.name })),
       { id: 'done', name: 'Done' },
@@ -145,7 +152,8 @@ function activate(ctx) {
 
   // ---------- Card operations ----------
 
-  function addCard(cwd, rawTitle, { details: rawDetails, column = 'todo', from } = {}) {
+  // column: 'todo' (Backlog, the default), 'me' or an agent id (their To do, or `stage`).
+  function addCard(cwd, rawTitle, { details: rawDetails, column = 'todo', stage, from } = {}) {
     const title = cleanCardTitle(rawTitle);
     if (!title) return null;
     const id = crypto.randomUUID();
@@ -153,7 +161,7 @@ function activate(ctx) {
     if (details) store.writeDetails(id, details); // before the board
     const card = { id, title, column: 'todo', createdAt: new Date().toISOString(), ...(details ? { hasDetails: true } : {}), ...(from ? { from } : {}) };
     saveBoard(cwd, [...cardsOf(cwd), card]);
-    if (column !== 'todo') moveCard(cwd, id, String(column));
+    if (column !== 'todo') moveCard(cwd, id, String(column), undefined, { stage });
     return card;
   }
 
@@ -202,21 +210,43 @@ function activate(ctx) {
     return saved;
   }
 
-  // Puts the card in the column, before beforeId (without it, at the end of the column).
-  function moveCard(cwd, id, column, beforeId) {
+  const isPerson = (cwd, id) => id === 'me' || isAgentOf(cwd, id);
+
+  // Puts the card in the column, before beforeId (without it, at the end of the list).
+  // column: 'todo' (Backlog), 'me' or an agent id (stage: the cell in their row, To do when it
+  // comes from someone else), or 'done' (doneBy: whose row; without it, whoever had the card).
+  function moveCard(cwd, id, column, beforeId, { stage, doneBy } = {}) {
     const cards = cardsOf(cwd);
     const card = cards.find((c) => c.id === id);
-    const validColumn = column === 'todo' || column === 'done' || column === 'me' || isAgentOf(cwd, column);
+    const validColumn = column === 'todo' || column === 'done' || isPerson(cwd, column);
     if (!card || !validColumn) return cards;
     const from = card.column;
+    const fromStage = statusOf(card);
     if (card.column !== column) {
-      // Who finished it is kept, so the employee's tasks show the ones they did.
-      if (column === 'done' && card.column !== 'todo') card.doneBy = card.column;
-      else if (column !== 'done') delete card.doneBy;
       delete card.startedAt; // in the new column it was not started yet
       delete card.handoffNote; // the pending hand-off was for whoever had it before
       if (card.column !== 'done') delete card.run;
       if (card.recurrence) card.recurrence = recurrence.resumed(card.recurrence, Date.now());
+    }
+    if (column === 'done') {
+      // Who finished it is kept, so the employee's tasks show the ones they did.
+      const by = doneBy && isPerson(cwd, doneBy) ? doneBy : isOwnerColumn(from) ? from : card.doneBy;
+      if (by) card.doneBy = by;
+      else delete card.doneBy;
+      delete card.stage;
+    } else if (column === 'todo') {
+      delete card.doneBy;
+      delete card.stage;
+    } else {
+      delete card.doneBy;
+      const next = STAGES.includes(stage) ? stage : from === column ? fromStage : 'todo';
+      // Back to To do in the same row: it can be started again.
+      if (from === column && next === 'todo' && fromStage !== 'todo') {
+        delete card.startedAt;
+        delete card.run;
+        delete card.handoffNote;
+      }
+      card.stage = next;
     }
     card.column = column;
     const rest = cards.filter((c) => c !== card);
@@ -286,6 +316,8 @@ function activate(ctx) {
     const card = findCard(cwd, cardId);
     if (!card) return;
     card.run = { ...extra, state, at: new Date().toISOString() };
+    const stage = stageForRun(card, state);
+    if (stage) card.stage = stage;
     touch(cwd);
   }
 
@@ -316,6 +348,7 @@ function activate(ctx) {
       id: crypto.randomUUID(),
       title: cleanCardTitle(firstLine.length > 120 ? `${firstLine.slice(0, 117).trimEnd()}…` : firstLine),
       column: target.id,
+      stage: 'in_progress',
       createdAt: new Date().toISOString(),
       startedAt: new Date().toISOString(),
       from: sender.name,
@@ -348,7 +381,8 @@ function activate(ctx) {
       const said = typeof lastMessage === 'string' && lastMessage.trim() ? lastMessage : ctx.agents.lastReply(agentId);
       if (rest.length) c.handoff = rest;
       else delete c.handoff;
-      moveCard(meta.cwd, c.id, next);
+      // To the next agent's To do; to you, Ready to review.
+      moveCard(meta.cwd, c.id, next, undefined, { stage: next === 'me' ? 'review' : 'todo' });
       if (next !== 'me') c.handoffNote = t('handoff.note', { name: ender?.name || '?', reply: clip(said) || t('handoff.empty') });
       c.from = ender?.name || c.from;
       touch(meta.cwd);
@@ -366,12 +400,13 @@ function activate(ctx) {
     touch(cwd);
   }
 
-  // An agent left the app: their cards go back to To do.
+  // An agent left the app: their cards go back to the Backlog.
   ctx.on('agentRemoved', ({ id, cwd }) => {
     let changed = false;
     for (const card of cardsOf(cwd)) {
       if (card.column !== id) continue;
       card.column = 'todo';
+      delete card.stage;
       delete card.startedAt;
       changed = true;
     }
@@ -440,11 +475,11 @@ function activate(ctx) {
   }
 
   // Automatic queue: in an office with it on, whoever is in the office and free takes the next
-  // card of their column (top to bottom). Recurring and triggered cards have their own schedule.
+  // card of their To do (top to bottom). Recurring and triggered cards have their own schedule.
   function nextQueued(cwd, agent) {
     const mine = cardsOf(cwd).filter((c) => c.column === agent.id);
     if (mine.some((c) => startingCards.has(c.id) || c.handoffNote || BUSY_RUN.has(c.run?.state))) return null;
-    return mine.find((c) => !c.startedAt && !c.recurrence && !c.trigger) || null;
+    return mine.find((c) => statusOf(c) === 'todo' && !c.startedAt && !c.recurrence && !c.trigger) || null;
   }
 
   function runQueues() {
@@ -696,7 +731,8 @@ function activate(ctx) {
   ctx.handle('rename', (cwd, id, title) => renameCard(cwd, id, title));
   ctx.handle('details', (cwd, id) => (findCard(cwd, id)?.hasDetails ? store.readDetails(id) : ''));
   ctx.handle('save', (cwd, id, card) => saveCard(cwd, id, card || {}));
-  ctx.handle('move', (cwd, id, column, beforeId) => moveCard(cwd, id, column, beforeId));
+  // The board's drag and drop: column and, for a person's row, the cell (stage) or whose Done (doneBy).
+  ctx.handle('move', (cwd, id, column, beforeId, where) => moveCard(cwd, id, column, beforeId, where || {}));
   ctx.handle('start', (cwd, id) => startCard(cwd, id));
   ctx.handle('delete', (cwd, id) => {
     const card = findCard(cwd, id);
@@ -760,23 +796,41 @@ function activate(ctx) {
     return card;
   }
 
+  const STATUS_NAMES = { backlog: 'Backlog', todo: 'To do', in_progress: 'In progress', review: 'Ready to review', done: 'Done' };
+
+  // The board's people: you and the agents of the office, each with a row.
+  function boardPeople(cwd) {
+    return [{ id: 'me', name: ctx.me().name || 'User' }, ...agentsOf(cwd).map((a) => ({ id: a.id, name: a.name }))];
+  }
+
+  // "me" or an agent id of the office, or an error that lists who can get it.
+  function personId(cwd, raw) {
+    const id = String(raw || '').trim();
+    if (isPerson(cwd, id)) return id;
+    const ids = boardPeople(cwd).map((p) => `"${p.id}" (${p.name})`).join(', ');
+    throw new Error(`Unknown assignee "${id}". Use one of: ${ids}.`);
+  }
+
   function listTaskCards(caller) {
     const cwd = caller.cwd;
-    const columns = boardColumns(cwd);
-    const known = new Set(columns.map((c) => c.id));
+    const people = boardPeople(cwd);
+    const nameOf = (id) => people.find((p) => p.id === id)?.name || null;
     return {
       office: officeName(cwd),
-      columns,
+      statuses: STATUSES.map((id) => ({ id, name: STATUS_NAMES[id] })),
+      people,
       cards: cardsOf(cwd).map((card) => {
-        const column = known.has(card.column) ? card.column : 'todo'; // agent left: the board shows it in To do
+        const owner = ownerOf(card);
         return {
           id: card.id,
           title: card.title,
-          column: { id: column, name: columns.find((c) => c.id === column).name },
+          status: statusOf(card),
+          assignee: owner && nameOf(owner) ? { id: owner, name: nameOf(owner) } : null,
           details: card.hasDetails ? store.readDetails(card.id) : '',
           createdAt: card.createdAt || null,
           startedAt: card.startedAt || null,
-          ...(card.run ? { status: card.run.state } : {}),
+          ...(card.doneAt ? { doneAt: card.doneAt } : {}),
+          ...(card.run ? { run: card.run.state } : {}),
           ...(card.from ? { from: card.from } : {}),
           ...(card.trigger ? { trigger: card.trigger.type } : {}),
           ...(card.recurrence ? { recurrence: card.recurrence } : {}),
@@ -789,28 +843,32 @@ function activate(ctx) {
   ctx.mcp.tool({
     name: 'add_task',
     description:
-      "Add a task card to your office's task board (To do column) without starting it. Use it to plan work the user will start later. Keep the title short and put all the context in details, since whoever starts the card does not see this conversation. Returns the new card id.",
+      "Add a task card to your office's task board without starting it. Without assignee it goes to the Backlog (nobody has it yet); with assignee (\"me\" for the user, or an agent id from list_agents or list_tasks) it goes to the To do of that person. Use it to plan work that will be started later. Keep the title short and put all the context in details, since whoever starts the card does not see this conversation. Returns the new card id.",
     inputSchema: {
       type: 'object',
       properties: {
         title: { type: 'string', description: 'Short card title.' },
         details: { type: 'string', description: 'Optional. Everything needed to do the task, in Markdown.' },
+        assignee: { type: 'string', description: 'Optional. "me" (the user) or an agent id of this office. Leave it out to put the card in the Backlog.' },
       },
       required: ['title'],
       additionalProperties: false,
     },
-    run: (caller, { title, details }) => {
-      const card = addCard(caller.cwd, title, { details });
+    run: (caller, { title, details, assignee }) => {
+      const cwd = caller.cwd;
+      const owner = assignee === undefined || assignee === '' ? null : personId(cwd, assignee);
+      const card = addCard(cwd, title, { details, column: owner || 'todo' });
       if (!card) throw new Error('The title is empty.');
-      pushBoard(caller.cwd); // the board can be open
-      return `Added "${card.title}" to the To do column of the ${officeName(caller.cwd)} board. Card id: ${card.id}`;
+      pushBoard(cwd); // the board can be open
+      const where = owner ? `the To do of ${boardPeople(cwd).find((p) => p.id === owner).name}` : 'the Backlog';
+      return `Added "${card.title}" to ${where} on the ${officeName(cwd)} board. Card id: ${card.id}`;
     },
   });
 
   ctx.mcp.tool({
     name: 'list_tasks',
     description:
-      "List the cards on your office's task board, in board order. Each card has id, title, column (id and name), details (Markdown, empty if none), createdAt, startedAt (when it was delivered to an agent, if ever) and recurrence (if it repeats). Also returns the board's columns: \"todo\" (To do), \"me\" (the user), one per agent of the office (column id = agent id), and \"done\" (Done). Use the ids from here with update_task, move_task and delete_task.",
+      "List the cards on your office's task board, in board order. The board has a Backlog (cards nobody has yet) and one row per person (the user, id \"me\", and each agent of the office) with the statuses To do, In progress, Ready to review and Done. Each card has id, title, status (\"backlog\", \"todo\", \"in_progress\", \"review\" or \"done\"), assignee ({ id, name }, null in the Backlog), details (Markdown, empty if none), createdAt, startedAt (when it was delivered to an agent, if ever), run (the agent's progress on it, if started) and recurrence (if it repeats). Also returns the statuses and the people. Use the ids from here with update_task, move_task and delete_task.",
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     run: (caller) => JSON.stringify(listTaskCards(caller), null, 1),
   });
@@ -847,26 +905,35 @@ function activate(ctx) {
   ctx.mcp.tool({
     name: 'move_task',
     description:
-      "Move a card to another column of your office's task board, at the end of that column. Columns: \"todo\" (To do), \"done\" (Done), \"me\" (assigned to the user), or an agent id from list_tasks to assign it to that agent. Moving to an agent column does not start the task, the user starts it from the board. Use \"done\" when the work is finished. A card that comes from Jira also moves its Jira issue: To do -> To Do, an agent or the user -> In Progress, Done -> the office's review status (In Review).",
+      "Move a card on your office's task board, to the end of its new place. status: \"backlog\" (nobody has it), \"todo\", \"in_progress\", \"review\" (ready for the user to review) or \"done\". assignee: \"me\" (the user) or an agent id from list_tasks; leave it out to keep the card with whoever has it now (a card in the Backlog needs one). Moving does not start the task, the user starts it from the board; a started card goes to In progress and then to Ready to review by itself when the agent finishes. Use \"review\" when you finished work the user should look at, and \"done\" when it is finished. A card that comes from Jira also moves its Jira issue: Backlog -> To Do, a person's row -> In Progress, Done -> the office's review status (In Review).",
     inputSchema: {
       type: 'object',
       properties: {
         card_id: { type: 'string', description: 'The card id, from list_tasks or add_task.' },
-        column: { type: 'string', description: 'Target column id: "todo", "done", "me" or an agent id of this office.' },
+        status: { type: 'string', enum: STATUSES, description: 'Where the card goes: "backlog", "todo", "in_progress", "review" or "done".' },
+        assignee: { type: 'string', description: 'Optional. "me" (the user) or an agent id of this office. Leave it out to keep the current one.' },
       },
-      required: ['card_id', 'column'],
+      required: ['card_id', 'status'],
       additionalProperties: false,
     },
-    run: (caller, { card_id, column }) => {
+    run: (caller, { card_id, status, assignee }) => {
       const cwd = caller.cwd;
       const card = boardCard(cwd, card_id);
-      const target = boardColumns(cwd).find((c) => c.id === column);
-      if (!target) throw new Error(`Unknown column "${column}". Use "todo", "done", "me" or an agent id from list_tasks.`);
+      if (!STATUSES.includes(status)) throw new Error(`Unknown status "${status}". Use one of: ${STATUSES.join(', ')}.`);
       if (startingCards.has(card.id)) throw new Error('This card is being delivered to an agent right now. Try again in a moment.');
-      moveCard(cwd, card.id, column);
+      let where = STATUS_NAMES.backlog;
+      if (status === 'backlog') moveCard(cwd, card.id, 'todo');
+      else {
+        const current = ownerOf(card);
+        const owner = assignee ? personId(cwd, assignee) : current && isPerson(cwd, current) ? current : null;
+        if (!owner) throw new Error(`"${card.title}" is in the Backlog, so pass an assignee ("me" or an agent id from list_tasks).`);
+        if (status === 'done') moveCard(cwd, card.id, 'done', undefined, { doneBy: owner });
+        else moveCard(cwd, card.id, owner, undefined, { stage: status });
+        where = `${STATUS_NAMES[status]} of ${boardPeople(cwd).find((p) => p.id === owner).name}`;
+      }
       pushBoard(cwd);
       const synced = card.jira && !card.jira.gone ? ` The Jira issue ${card.jira.key} follows; if Jira refuses the move, the card goes back.` : '';
-      return `Moved "${card.title}" to ${target.name}.${synced}`;
+      return `Moved "${card.title}" to ${where}.${synced}`;
     },
   });
 
@@ -932,6 +999,7 @@ function activate(ctx) {
       id: c.id,
       title: c.title,
       column: known.has(c.column) ? c.column : 'todo',
+      stage: known.has(c.column) ? statusOf(c) : 'backlog', // 'backlog', 'todo', 'in_progress', 'review' or 'done'
       startedAt: c.startedAt || null,
       recurring: !!c.recurrence,
       hasDetails: !!c.hasDetails,
@@ -975,11 +1043,11 @@ function activate(ctx) {
         started: !!(card.startedAt || card.run || card.recurrence?.lastRunAt),
       };
     });
-    // New card from the phone. column: 'todo', 'me' or an agent of the office; start: hand it
-    // to that agent right away.
-    phone('addCard', async (cwd, { title, details, column = 'todo', start = false } = {}, allowed = false) => {
+    // New card from the phone. column: 'todo' (Backlog), 'me' or an agent of the office (their
+    // To do); start: hand it to that agent right away.
+    phone('addCard', async (cwd, { title, details, column = 'todo', stage, start = false } = {}, allowed = false) => {
       if (!allowed && !boards[cwd]) return { error: 'noOffice' };
-      const card = addCard(cwd, title, { details, column });
+      const card = addCard(cwd, title, { details, column, stage });
       if (!card) return { error: 'empty' };
       pushBoard(cwd);
       if (start && columnAgent(cwd, card)) {
@@ -1001,12 +1069,14 @@ function activate(ctx) {
       return { ok: true };
     });
     // Assigns the card: moves it to that column (the end of it), like dragging it in the app.
-    phone('moveCard', (cwd, id, column) => {
+    // stage: the cell in a person's row ('todo', 'in_progress', 'review'); without it, To do when
+    // the card changes hands, and the same cell when it stays.
+    phone('moveCard', (cwd, id, column, stage) => {
       const card = findCard(cwd, id);
       if (!card) return null;
       if (startingCards.has(id)) return { error: 'busy' };
       if (!boardColumns(cwd).some((c) => c.id === column)) return { error: 'failed' };
-      moveCard(cwd, id, column);
+      moveCard(cwd, id, column, undefined, { stage });
       pushBoard(cwd);
       return { ok: true };
     });
@@ -1035,7 +1105,7 @@ function activate(ctx) {
       });
       ctx.expose('addCard', (cwd, body) => handlers.addCard(cwd, body || {}, known(cwd)));
       ctx.expose('editCard', (cwd, id, body) => handlers.editCard(cwd, id, body || {}));
-      ctx.expose('moveCard', (cwd, id, column) => handlers.moveCard(cwd, id, column));
+      ctx.expose('moveCard', (cwd, id, column, stage) => handlers.moveCard(cwd, id, column, stage));
       ctx.expose('startCard', (cwd, id) => handlers.startCard(cwd, id));
       ctx.expose('deleteCard', (cwd, id) => handlers.deleteCard(cwd, id));
     }

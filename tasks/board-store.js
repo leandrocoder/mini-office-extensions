@@ -33,7 +33,7 @@ function atomicWrite(file, text, mode) {
 }
 
 // Saving several files is not atomic. After a crash a card can be on two boards or point to an
-// agent that is gone: nothing is lost, it only goes back to To do.
+// agent that is gone: nothing is lost, it only goes back to the Backlog.
 // isAgentOf(cwd, id): the agent is in that office.
 function repairBoards(boards, isAgentOf) {
   const seen = new Set();
@@ -44,6 +44,7 @@ function repairBoards(boards, isAgentOf) {
       const known = card.column === 'todo' || card.column === 'done' || card.column === 'me' || isAgentOf(cwd, card.column);
       if (!known) {
         card.column = 'todo';
+        delete card.stage;
         delete card.startedAt;
       }
       return true;

@@ -1,8 +1,11 @@
-// The board on the phone: one office's cards by column, a card's progress, and new or edited
-// cards. Talks to main.js through ext.call (the handlers in its "Phone" section).
+// The board on the phone: one office's cards by person (the Backlog, you, each agent, Done), each
+// person's cards by status (To do, In progress, Ready to review), a card's progress, and new or
+// edited cards. Talks to main.js through ext.call (the handlers in its "Phone" section).
 /* global MiniOfficePhone */
 (() => {
   const DONE_SHOWN = 10;
+  const STAGES = ['todo', 'in_progress', 'review'];
+  const stageOf = (card) => (STAGES.includes(card.stage) ? card.stage : 'todo');
   const isAgentColumn = (id) => id !== 'todo' && id !== 'me' && id !== 'done';
   const canStart = (card) => isAgentColumn(card.column) && (!card.startedAt || card.recurring) && !card.starting;
   const cardTitle = (card) => `${card.recurring ? '↻ ' : ''}${card.jiraKey ? `${card.jiraKey} · ` : ''}${card.title}`;
@@ -94,16 +97,24 @@
       let cards = board.cards.filter((c) => c.column === column);
       const total = cards.length;
       if (column === 'done') cards = cards.slice(-DONE_SHOWN).reverse();
-      fill(
-        root,
-        chips,
-        el(
-          'section',
-          { class: `group tasks-col${column === 'done' ? ' done' : ''}` },
-          cards.map((card) => cardRow(ext, board, card)),
-          column === 'done' && total > cards.length ? el('p', { class: 'muted', text: ext.t('phone.doneShown', { n: cards.length, total }) }) : null,
-        ),
-      );
+      // A person's cards: one group per status, Ready to review first (it needs you).
+      const person = isAgentColumn(column) || column === 'me';
+      const groups = person
+        ? ['review', 'in_progress', 'todo']
+            .map((stage) => [stage, cards.filter((c) => stageOf(c) === stage)])
+            .filter(([, list]) => list.length)
+            .map(([stage, list]) =>
+              el('section', { class: `group tasks-col stage-${stage}` }, el('h2', { class: 'tasks-stage', text: `${ext.t(`phone.stage.${stage}`)} · ${list.length}` }), list.map((card) => cardRow(ext, board, card))),
+            )
+        : [
+            el(
+              'section',
+              { class: `group tasks-col${column === 'done' ? ' done' : ''}` },
+              cards.map((card) => cardRow(ext, board, card)),
+              column === 'done' && total > cards.length ? el('p', { class: 'muted', text: ext.t('phone.doneShown', { n: cards.length, total }) }) : null,
+            ),
+          ];
+      fill(root, chips, ...groups);
     };
 
     const load = async () => {
@@ -210,6 +221,21 @@
         board.columns.map((c) => new Option(columnLabel(ext, board, c.id), c.id)),
       );
       assign.value = card.column;
+      // Status in the person's row.
+      const status = isAgentColumn(card.column) || card.column === 'me'
+        ? el(
+            'select',
+            {
+              disabled: card.starting || undefined,
+              onchange: async () => {
+                const res = await safe(ext, () => ext.call('moveCard', board.cwd, card.id, card.column, status.value));
+                if (!ok(ext, res, ext.t('phone.cardMoved', { name: ext.t(`phone.stage.${status.value}`) }))) status.value = stageOf(card);
+              },
+            },
+            STAGES.map((stage) => new Option(ext.t(`phone.stage.${stage}`), stage)),
+          )
+        : null;
+      if (status) status.value = stageOf(card);
       const actions = [];
       if (canStart(card))
         actions.push(el('button', { type: 'button', class: 'primary', onclick: (ev) => startCard(ext, board, card, ev.currentTarget), text: card.recurring ? ext.t('phone.runNow') : ext.t('phone.start') }));
@@ -242,6 +268,7 @@
           el('h1', { class: 'tasks-card-title', text: cardTitle(card) }),
           card.jiraUrl ? el('a', { class: 'muted', href: card.jiraUrl, target: '_blank', rel: 'noopener', text: card.jiraKey }) : null,
           ext.field(ext.t('phone.assignedTo'), assign),
+          status ? ext.field(ext.t('phone.status'), status) : null,
           progressBlock(ext, board, card, info),
           info?.handoff?.length ? el('p', { class: 'muted', text: ext.t('phone.handoffNext', { names: info.handoff.join(' → ') }) }) : null,
           info?.details ? el('section', { class: 'tasks-box' }, el('h2', { text: ext.t('phone.details') }), el('div', { class: 'bubble-text' }, ext.richText(info.details))) : null,

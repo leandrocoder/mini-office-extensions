@@ -1,29 +1,35 @@
 # Tasks
 
-A task board per office. Columns: **To do**, you, one per agent of the office, **Done**.
+A task board per office. On the left the **Backlog**, with the cards nobody has yet. On the right
+one row per person (you and each agent of the office) with **To do**, **In progress**, **Ready to
+review** and **Done**.
 
 ## The board
 
-- Type in the **To do** box and press `Enter` to add a task.
-- Drag a card to change its column or position. Double click renames it, one click opens it.
-- In an agent's column, **Start task** hands the card to that agent as a request from you. If the
+- Type in the box at the top and press `Enter` to add a task. The picker next to it says who gets
+  it: nobody puts it in the Backlog, a person puts it in their To do.
+- Drag a card to another cell or person, or back to the Backlog. Double click renames it, one
+  click opens it.
+- In an agent's row, **Start task** hands the card to that agent as a request from you. If the
   agent is out of the office, the app starts it first.
-- The card follows the work: in line, working, waiting for you, finished, stopped.
-- **Filter by agent** shows only the columns you pick.
+- The card follows the work: starting it moves it to In progress, and when the agent finishes it
+  goes to Ready to review. You move it to Done.
+- Click a person's name to close or open their row. **Filter by person** shows only the rows you
+  pick.
 
 ## In the card
 
 - **Details**: a long text in Markdown that goes to the agent with the title.
 - **Repeat this task**: runs every x minutes, hours, days or weeks while the card is in an agent's
-  column.
+  row. Recurring and triggered cards don't change cell by themselves.
 - **Run when...**: runs when something happens on GitHub (CI fails on your PR, a review is asked,
   an issue is assigned to you). Needs `gh` logged in.
-- **Then to**: when the agent finishes, the card goes to the next agent with their last answer, up
-  to 4 steps, or back to you.
+- **Then to**: when the agent finishes, the card goes to the next agent's To do with their last
+  answer, up to 4 steps, or to your Ready to review.
 
 ## Settings (⚙ on the board)
 
-- **Automatic queue**: whoever is in the office and free takes the next card of their column, top
+- **Automatic queue**: whoever is in the office and free takes the next card of their To do, top
   to bottom.
 - **Jira issues as cards**: the issues of a filter show up on the board. Title and description come
   from Jira and are read-only; moving the card moves the issue.
@@ -32,15 +38,22 @@ A task board per office. Columns: **To do**, you, one per agent of the office, *
 ## For the agents
 
 Every agent gets these tools in the Mini Office MCP server: `add_task`, `list_tasks`,
-`update_task`, `move_task` and `delete_task`. A task one agent passes to another with `send_task`
-shows up as a card in the other's column.
+`update_task`, `move_task` and `delete_task`. `add_task` takes an optional `assignee` (`me` or an
+agent id): without it the card goes to the Backlog. `move_task` takes a `status` (`backlog`, `todo`,
+`in_progress`, `review`, `done`) and an optional `assignee`. A task one agent passes to another
+with `send_task` shows up in the other's In progress.
+
+## How a card is stored
+
+`column` is `todo` (Backlog), `me` or an agent id (that person's row, with `stage`: `todo`,
+`in_progress` or `review`), or `done` (in the row of `doneBy`). See `stages.js`.
 
 ## Elsewhere in the app
 
 - The office panel: open tasks, done today, a board summary and the points in Employee of the month.
 - The palette (⌘P): **Board: office**.
 - The search in the top bar finds cards.
-- The phone (side menu, **Tasks**): the board by column, each card with its progress, and new or
+- The phone (side menu, **Tasks**): the board by person and status, each card with its progress, and new or
   edited cards. In an agent's chat on the phone, the cards that agent is working on show as
   shortcuts above the message box.
 
@@ -50,6 +63,6 @@ Turning this extension off takes all of this out of the app. The data stays in
 ## For other extensions
 
 Other extensions can read and change the boards with `ctx.extensions.call('tasks', ...)`:
-`boards()`, `board(cwd)`, `card(cwd, id)`, `addCard(cwd, { title, details, column, start })`,
-`editCard(cwd, id, { title, details })`, `moveCard(cwd, id, column)`, `startCard(cwd, id)` and
+`boards()`, `board(cwd)`, `card(cwd, id)`, `addCard(cwd, { title, details, column, stage, start })`,
+`editCard(cwd, id, { title, details })`, `moveCard(cwd, id, column, stage)`, `startCard(cwd, id)` and
 `deleteCard(cwd, id)`. See WRITING-EXTENSIONS.md in this repo.

@@ -237,9 +237,10 @@ when there is no agent with that id.
 The official extensions expose:
 
 - `tasks`: `boards()`, `board(cwd)`, `card(cwd, id)` (with `details`, `agentId`, `handoff`),
-  `addCard(cwd, { title, details, column, start })`, `editCard(cwd, id, { title, details })`,
-  `moveCard(cwd, id, column)`, `startCard(cwd, id)`, `deleteCard(cwd, id)`. Columns are `todo`, `me`,
-  an agent id of the office or `done`.
+  `addCard(cwd, { title, details, column, stage, start })`, `editCard(cwd, id, { title, details })`,
+  `moveCard(cwd, id, column, stage)`, `startCard(cwd, id)`, `deleteCard(cwd, id)`. Columns are `todo`
+  (the Backlog), `me`, an agent id of the office or `done`. In a person's row, `stage` is the cell:
+  `todo`, `in_progress` or `review` (cards carry it, `backlog` and `done` outside a row).
 - `notes`: `notes(cwd)` and `setNote(cwd, id, text, { author })`. Without `id` it creates a note
   (yours, or the agent's when `author` is an agent id of the office); with `id` it changes the text,
   and an empty text deletes it.
