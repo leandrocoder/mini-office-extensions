@@ -353,8 +353,11 @@ and a `side-item-label` and `side-item-count` inside.
   `ui.tildify(path)`, `ui.markdownEditor(node, { onChange })` (the app's Markdown editor, with
   `value`, `setValue`, `setPlaceholder`, `focus`, `toEnd`, `scrollTop`), `ui.markdown(text)`
   (Markdown, GitHub flavor, to HTML: text is escaped and raw HTML shows as text, so it can go in
-  `innerHTML`; links keep only http(s) and mailto): helpers that match the
-  app's look. Classes like `hub-action`, `hub-flash` and `hint` are available, and
+  `innerHTML`; links keep only http(s) and mailto), `ui.toast(text)` or `ui.toast({ text, detail,
+  tone: 'info' | 'ok' | 'error', icon, actions: [{ label, run }], duration })` (a short message at
+  the bottom right of the window, shared with the app; it closes by itself after 5 s, 12 s for
+  errors, `duration: 0` keeps it; returns `{ close }`; check `typeof ext.ui.toast === 'function'`
+  for older apps): helpers that match the app's look. Classes like `hub-action`, `hub-flash` and `hint` are available, and
   the CSS variables (`--bg`, `--border`, `--text`, `--muted`, `--accent`, `--ok`).
 - `onDispose(fn)`
 

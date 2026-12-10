@@ -3,6 +3,8 @@
 // the palette (⌘P). The runner is in main.js.
 MiniOffice.extension((ext) => {
   const { el, button, section, chime } = ext.ui;
+  // The app's toasts (newer apps); older ones only have the flash line on the screen.
+  const toast = typeof ext.ui.toast === 'function' ? ext.ui.toast : null;
   const t = ext.t;
   const STEP_ICON = { shell: '⌨', claude: '✳' };
   const CURRENT = '@current'; // the agent it is started from (see runner.js)
@@ -95,6 +97,12 @@ MiniOffice.extension((ext) => {
   async function start(cwd, id, { show = true, current = openAgent(cwd)?.id } = {}) {
     const res = await ext.invoke('run', cwd, id, current || null);
     flashText = !res?.error || res.error === 'running' ? '' : res.error === 'noCurrent' ? t('error.noCurrent') : t('error.start');
+    // Started from the agent page the screen doesnt open, so the error goes in a toast.
+    if (flashText && toast) {
+      const wf = (workflows.get(cwd) || []).find((w) => w.id === id);
+      toast({ tone: 'error', text: t('toast.notStarted', { name: wf?.name || '' }), detail: flashText });
+      if (!show) flashText = '';
+    }
     if (show && !isShown(cwd)) showOffice(cwd);
     else if (isShown(cwd)) rerender();
   }
@@ -127,6 +135,42 @@ MiniOffice.extension((ext) => {
     return box;
   }
   const clock = (ms) => new Date(ms).toLocaleTimeString(ext.locale(), { hour: '2-digit', minute: '2-digit' });
+  // 8s, 1m 05s, 1h 02m
+  function took(ms) {
+    const s = Math.max(0, Math.round(ms / 1000));
+    if (s < 60) return `${s}s`;
+    const m = Math.floor(s / 60);
+    if (m < 60) return `${m}m ${String(s % 60).padStart(2, '0')}s`;
+    return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`;
+  }
+
+  // How a finished run ended, in words: { tone, text, detail, failedAt }.
+  function outcome(state) {
+    const wf = (workflows.get(state.cwd) || []).find((w) => w.id === state.id);
+    const total = state.steps.length;
+    const time = state.endedAt && state.startedAt ? t('result.took', { time: took(state.endedAt - state.startedAt) }) : '';
+    if (state.state === 'done') return { tone: 'ok', text: t('result.done'), detail: time, failedAt: -1 };
+    const at = state.steps.findIndex((st) => st.state === 'failed' || st.state === 'cancelled');
+    const st = state.steps[at];
+    const step = wf?.steps[at];
+    const bits = [];
+    if (step) bits.push(stepLabel(wf, step));
+    if (st?.type === 'shell' && st.code !== undefined && st.code !== 0) bits.push(t('result.exit', { code: st.code }));
+    const where = at >= 0 ? t(state.state === 'failed' ? 'result.failedAt' : 'result.stoppedAt', { n: at + 1, total }) : t(`state.${state.state}`);
+    return { tone: 'error', text: where, detail: bits.join(' · '), failedAt: at };
+  }
+
+  // Toast when a run ends: green when it worked, red with the step that broke and its output.
+  function announce(state) {
+    const office = ext.offices.get(state.cwd)?.name || '';
+    const result = outcome(state);
+    if (result.failedAt >= 0 && (state.steps[result.failedAt]?.output || '').trim()) openOutput.add(`${key(state.cwd, state.id)}\n${result.failedAt}`);
+    if (!toast) return;
+    const text = t(`toast.${state.state}`, { name: state.name });
+    const detail = [result.tone === 'ok' ? '' : result.text, result.detail, office].filter(Boolean).join(' · ');
+    const actions = [{ label: result.tone === 'ok' ? t('toast.open') : t('toast.seeOutput'), run: () => showOffice(state.cwd) }];
+    toast({ tone: state.state === 'done' ? 'ok' : state.state === 'cancelled' ? 'info' : 'error', icon: state.state === 'cancelled' ? '■' : undefined, text, detail, actions });
+  }
 
   // ---------- List ----------
 
@@ -204,6 +248,14 @@ MiniOffice.extension((ext) => {
     }
     head.append(title, actions);
     node.append(head);
+    // How the last run ended, in one line under the name.
+    if (state && state.state !== 'running') {
+      const result = outcome(state);
+      const line = el('div', `wf-result ${state.state}`);
+      line.append(el('span', 'wf-result-text', `${result.tone === 'ok' ? '✓' : state.state === 'cancelled' ? '■' : '✕'} ${result.text}`));
+      if (result.detail) line.append(el('span', 'wf-result-detail', result.detail));
+      node.append(line);
+    }
     const steps = el('ol', 'wf-steps');
     wf.steps.forEach((step, i) => {
       const st = state?.steps?.[i];
@@ -451,7 +503,10 @@ MiniOffice.extension((ext) => {
     runs.set(key(state.cwd, state.id), state);
     ext.agentBar.refresh();
     paintBadge();
-    if (prev?.state === 'running' && state.state !== 'running') chime(state.state === 'done' ? 'reply' : 'call');
+    if (prev?.state === 'running' && state.state !== 'running') {
+      chime(state.state === 'done' ? 'reply' : 'call');
+      announce(state);
+    }
     if (ext.view.isOpen() && !editing) ext.view.rerender();
     ext.side.rerender(); // the side bar shows who is running too
   });

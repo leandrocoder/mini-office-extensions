@@ -54,5 +54,16 @@
   "phone.sumMany": "{n} workflows",
   "phone.err.running": "Este workflow já está rodando.",
   "phone.err.noCurrent": "Este workflow roda com o agente atual. Rode pelo atalho na conversa de um agente.",
-  "phone.err.notFound": "Este workflow foi apagado."
+  "phone.err.notFound": "Este workflow foi apagado.",
+  "result.done": "Deu certo",
+  "result.took": "levou {time}",
+  "result.failedAt": "Falhou no passo {n} de {total}",
+  "result.stoppedAt": "Parado no passo {n} de {total}",
+  "result.exit": "código de saída {code}",
+  "toast.done": "{name} deu certo",
+  "toast.failed": "{name} falhou",
+  "toast.cancelled": "{name} foi parado",
+  "toast.notStarted": "{name} não começou",
+  "toast.seeOutput": "Ver saída",
+  "toast.open": "Abrir"
 }

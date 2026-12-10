@@ -338,3 +338,43 @@
 .wf-side-none {
   padding: 4px 14px;
 }
+
+/* How the last run ended, under the workflow's name. */
+.wf-result {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  margin: 6px 0 2px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  border-left: 3px solid var(--muted);
+  background: var(--hover);
+  font-size: 12px;
+}
+
+.wf-result.done {
+  border-left-color: var(--ok);
+}
+
+.wf-result.failed {
+  border-left-color: #e06c75;
+}
+
+.wf-result-text {
+  font-weight: 600;
+}
+
+.wf-result.done .wf-result-text {
+  color: var(--ok);
+}
+
+.wf-result.failed .wf-result-text {
+  color: #e06c75;
+}
+
+.wf-result-detail {
+  min-width: 0;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}

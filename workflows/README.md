@@ -42,6 +42,14 @@ Each workflow has a **Runs as** agent:
 Agent steps use the workflow's agent unless they pick another one. The avatars of the agents show
 next to each workflow.
 
+## Did it work?
+
+When a run ends, the window shows a toast: green when every step worked (with how long it took),
+red when a step failed, with the step, its exit code and a **See output** button. The workflow
+card keeps a line with how the last run ended, and the output of the step that failed is already
+open. With the window in the background, a system notification says the same. A workflow that
+can't start (for example, it needs the current agent and none is open) shows a red toast too.
+
 ## Stop
 
 **Stop** kills the running command and everything it started. On an agent step it only stops

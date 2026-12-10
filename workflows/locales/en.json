@@ -54,5 +54,16 @@
   "phone.sumMany": "{n} workflows",
   "phone.err.running": "This workflow is already running.",
   "phone.err.noCurrent": "This workflow runs with the current agent. Run it from the shortcut in an agent's chat.",
-  "phone.err.notFound": "This workflow was deleted."
+  "phone.err.notFound": "This workflow was deleted.",
+  "result.done": "Worked",
+  "result.took": "took {time}",
+  "result.failedAt": "Failed at step {n} of {total}",
+  "result.stoppedAt": "Stopped at step {n} of {total}",
+  "result.exit": "exit code {code}",
+  "toast.done": "{name} worked",
+  "toast.failed": "{name} failed",
+  "toast.cancelled": "{name} was stopped",
+  "toast.notStarted": "{name} didn't start",
+  "toast.seeOutput": "See output",
+  "toast.open": "Open"
 }
