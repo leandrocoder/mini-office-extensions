@@ -1,0 +1,34 @@
+# Mini Office extensions
+
+The official extensions of [Mini Office](https://github.com/leandrocoder/mini-office). The app comes
+with no extensions of its own: the first time it opens it downloads the ones in this repo into
+`<data>/extensions/`, and it keeps them up to date by itself (it checks when it opens and every few
+hours). You can turn any of them off, or uninstall it, in **Extensions**; an uninstalled one does not
+come back until you install it again (**Install from a git repo** > **See the official extensions**).
+
+| Extension | What it does |
+| --- | --- |
+| [Artifacts](artifacts/) | The HTML pages of each office in one place, opened right in the app. Agents open pages with `open_page`. |
+| [Employee of the month](employee-of-the-month/) | A monthly ranking per office with a podium, and a crown for each leader. |
+| [Notes](notes/) | Notes per office, rendered as Markdown. Agents use `read_notes` and `edit_notes`. |
+| [Office map](office-map/) | All offices from above in a pixel-art world, live. |
+| [Tasks](tasks/) | A task board per office that hands cards to the agents, with recurring cards, GitHub triggers and Jira. |
+| [Workflows](workflows/) | Terminal commands and requests to agents saved as steps, run with one button. |
+
+## Writing your own
+
+[WRITING-EXTENSIONS.md](WRITING-EXTENSIONS.md) has the whole API. To share an extension, put it in a
+git repo: one extension at the root, or several in their own folders like this repo. Anyone can
+install it with **Install from a git repo** in the app.
+
+## Working on this repo
+
+```
+npm test              # the extensions' tests (node --test, no dependencies)
+npm run check:i18n    # every language has the keys of en.json
+```
+
+Mini Office reads the official repo from `MINI_OFFICE_EXTENSIONS_REPO` when it is set, so you can
+point it at a local clone (only committed changes are picked up). Its `npm run package` uses
+`../mini-office-extensions` by itself when that folder exists. For quick edits, change the installed
+copy in `<data>/extensions/<id>/` and click **Reload**, then copy the change back here.
