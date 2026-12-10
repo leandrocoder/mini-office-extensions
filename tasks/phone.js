@@ -8,7 +8,7 @@
   const stageOf = (card) => (STAGES.includes(card.stage) ? card.stage : 'todo');
   const isAgentColumn = (id) => id !== 'todo' && id !== 'me' && id !== 'done';
   const canStart = (card) => isAgentColumn(card.column) && (!card.startedAt || card.recurring) && !card.starting;
-  const cardTitle = (card) => `${card.recurring ? '↻ ' : ''}${card.jiraKey ? `${card.jiraKey} · ` : ''}${card.title}`;
+  const cardTitle = (card) => `${card.recurring ? '↻ ' : ''}${card.title}`;
 
   const knownOffice = (ext) => ext.offices().some((o) => o.cwd === ext.office);
   const loadBoard = (ext) => ext.call('board', ext.office, knownOffice(ext));
@@ -266,7 +266,6 @@
           'div',
           { class: 'tasks-card' },
           el('h1', { class: 'tasks-card-title', text: cardTitle(card) }),
-          card.jiraUrl ? el('a', { class: 'muted', href: card.jiraUrl, target: '_blank', rel: 'noopener', text: card.jiraKey }) : null,
           ext.field(ext.t('phone.assignedTo'), assign),
           status ? ext.field(ext.t('phone.status'), status) : null,
           progressBlock(ext, board, card, info),
@@ -401,7 +400,7 @@
       const board = await ext.call('board', agent.cwd, true);
       const mine = (board?.cards || []).filter((c) => c.column === agent.id && (c.run === 'running' || c.run === 'waiting' || c.run === 'review' || c.starting));
       return mine.slice(0, 3).map((card) => ({
-        label: card.jiraKey || (card.title.length > 24 ? `${card.title.slice(0, 23)}…` : card.title),
+        label: (card.title.length > 24 ? `${card.title.slice(0, 23)}…` : card.title),
         tone: card.run === 'waiting' ? 'accent' : card.run === 'review' ? 'ok' : '',
         onclick: () => ext.go('card', { id: card.id }),
       }));

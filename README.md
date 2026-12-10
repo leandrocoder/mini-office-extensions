@@ -13,7 +13,7 @@ come back until you install it again (**Install from a git repo** > **See the of
 | [Notes](notes/) | Notes per office, rendered as Markdown. Agents use `read_notes` and `edit_notes`. |
 | [Open project](open-project/) | Buttons on the top bar that open the current office's folder in VS Code or in the Finder/Explorer. |
 | [Office map](office-map/) | All offices from above in a pixel-art world, live. |
-| [Tasks](tasks/) | A task board per office that hands cards to the agents, with recurring cards, GitHub triggers and Jira. |
+| [Tasks](tasks/) | A task board per office that hands cards to the agents, with recurring cards and GitHub triggers. |
 | [Workflows](workflows/) | Terminal commands and requests to agents saved as steps, run with one button. |
 
 ## Writing your own

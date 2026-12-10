@@ -7,25 +7,24 @@
 // - Runs: a started card follows the agent (queued, running, waiting for you, done) through the
 //   app's run events, and moves to In progress and then Ready to review by itself. A task one
 //   agent passes to another (send_task) shows as a card too.
-// - Recurring cards (recurrence.js), GitHub triggers (triggers.js), Jira issues as cards
-//   (jira.js), hand-offs ("then to Ana, then to me") and the automatic queue per office.
+// - Recurring cards (recurrence.js), GitHub triggers (triggers.js), hand-offs ("then to Ana,
+//   then to me") and the automatic queue per office.
 // - MCP tools for the agents: add_task, list_tasks, update_task, move_task, delete_task.
 // - Search (the history search finds cards) and the phone (the board on the phone).
 //
 // Every change of place is written to the office's log with who made it (you, an agent, its
-// run, a hand-off, Jira or the app), so a card never moves without a trace, and a deleted card
+// run, a hand-off or the app), so a card never moves without a trace, and a deleted card
 // can be restored from there (the card's History and the board's Deleted list).
 //
 // Data lives in this extension's folder (board-store.js). The first run moves the boards, the
-// office settings and the Jira connection the app kept before (ctx.legacy).
+// office settings the app kept before (ctx.legacy).
 
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const recurrence = require('./recurrence');
 const triggers = require('./triggers');
-const jira = require('./jira');
-const { openBoardStore, repairBoards, atomicWrite } = require('./board-store');
+const { openBoardStore, repairBoards } = require('./board-store');
 const { STAGES, STATUSES, isOwnerColumn, statusOf, ownerOf, stageForRun } = require('./stages');
 
 const CARD_TITLE_MAX = 300;
@@ -33,7 +32,6 @@ const CARD_DETAILS_MAX = 100000;
 const HANDOFF_STEPS = 4;
 const TICK_MS = 15000;
 const TRIGGER_POLL_MS = 5 * 60 * 1000;
-const JIRA_POLL_MS = 60 * 1000;
 const REPLY_READ_DELAY_MS = 1500; // the Stop arrives before the history has the last answer
 const BUSY_RUN = new Set(['queued', 'running', 'waiting']);
 
@@ -44,7 +42,6 @@ const clip = (text, max = 4000) => {
   const s = String(text || '').trim();
   return s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s;
 };
-const jiraDeletable = (card) => !card.jira || !!card.jira.gone;
 // Where a card is, for the log: { column, stage? , doneBy? }.
 const placeOf = (card) => ({ column: card.column, ...(isOwnerColumn(card.column) ? { stage: statusOf(card) } : {}), ...(card.column === 'done' && card.doneBy ? { doneBy: card.doneBy } : {}) });
 const samePlace = (a, b) => a.column === b.column && (a.stage || '') === (b.stage || '') && (a.doneBy || '') === (b.doneBy || '');
@@ -58,7 +55,7 @@ function activate(ctx) {
 
   // ---------- Data ----------
 
-  // Office settings of the board: { [cwd]: { autoQueue?, jira? } }.
+  // Office settings of the board: { [cwd]: { autoQueue? } }.
   let officeSettings = ctx.storage.get('offices') || {};
   const settingsOf = (cwd) => officeSettings[cwd] || {};
   function setOfficeSettings(cwd, patch) {
@@ -101,9 +98,9 @@ function activate(ctx) {
       if (changed) store.save(cwd, cards);
     }
   }
-  let jiraConnData = loadJiraConn();
+  dropJira();
 
-  // The app kept the boards, the office settings and the Jira connection before this
+  // The app kept the boards and the office settings before this
   // extension existed. Copy them here once; only then the app lets go of its copy.
   function migrateFromApp() {
     if (ctx.storage.get('migrated') || !ctx.legacy) return;
@@ -114,19 +111,29 @@ function activate(ctx) {
     }
     officeSettings = { ...ctx.legacy.officeSettings(), ...officeSettings };
     ctx.storage.set('offices', officeSettings);
-    const jiraFile = ctx.legacy.jiraFile;
-    if (jiraFile && fs.existsSync(jiraFile) && !fs.existsSync(path.join(ctx.dataDir, 'jira.json'))) {
-      fs.mkdirSync(ctx.dataDir, { recursive: true });
-      fs.copyFileSync(jiraFile, path.join(ctx.dataDir, 'jira.json'));
-    }
     ctx.storage.set('migrated', true);
     ctx.legacy.finish(); // the app removes its copy now that this one is on disk
+  }
+
+  // The board had Jira issues as cards before. Those cards stay as plain cards, and the office
+  // filters and the saved connection (with its token) go away.
+  function dropJira() {
+    for (const [cwd, cards] of Object.entries(boards)) {
+      if (!cards.some((c) => c.jira)) continue;
+      for (const card of cards) delete card.jira;
+      store.save(cwd, cards);
+    }
+    let changed = false;
+    for (const cfg of Object.values(officeSettings)) if (cfg.jira && delete cfg.jira) changed = true;
+    for (const cwd of Object.keys(officeSettings)) if (!Object.keys(officeSettings[cwd]).length) delete officeSettings[cwd];
+    if (changed) ctx.storage.set('offices', officeSettings);
+    fs.rmSync(path.join(ctx.dataDir, 'jira.json'), { force: true });
   }
 
   const cardsOf = (cwd) => boards[cwd] || [];
   const findCard = (cwd, id) => cardsOf(cwd).find((c) => c.id === id);
 
-  // by: 'you', an agent id, 'run' (the agent's run moved it), 'handoff', 'jira' or 'app'.
+  // by: 'you', an agent id, 'run' (the agent's run moved it), 'handoff' or 'app'.
   function logCard(cwd, card, action, by, extra = {}) {
     store.appendLog(cwd, { at: new Date().toISOString(), action, by: by || 'app', card: card.id, title: card.title, ...extra });
   }
@@ -205,7 +212,7 @@ function activate(ctx) {
   function renameCard(cwd, id, rawTitle) {
     const card = findCard(cwd, id);
     const title = cleanCardTitle(rawTitle);
-    if (!card || !title || card.jira) return cardsOf(cwd); // Jira card: the title comes from there
+    if (!card || !title) return cardsOf(cwd);
     card.title = title;
     return saveBoard(cwd, cardsOf(cwd));
   }
@@ -221,7 +228,7 @@ function activate(ctx) {
     const cards = cardsOf(cwd);
     const card = cards.find((c) => c.id === id);
     const title = cleanCardTitle(rawTitle);
-    if (!card || !title || card.jira) return cards; // Jira card: it can only move
+    if (!card || !title) return cards;
     setDetails(card, details);
     card.title = title;
     const schedule = recurrence.cleanRecurrence(rawRecurrence, card.recurrence, Date.now());
@@ -303,7 +310,6 @@ function activate(ctx) {
     updateKeepAwake();
     const after = placeOf(card);
     if (!quiet && !samePlace(before, after)) logCard(cwd, card, 'move', by, { from: before, to: after });
-    if (card.jira && from !== column) pushJiraMove(cwd, card, from);
     return saved;
   }
 
@@ -554,7 +560,7 @@ function activate(ctx) {
     }
     if (officeSettings[from]) {
       setOfficeSettings(to, officeSettings[from]);
-      setOfficeSettings(from, { autoQueue: null, jira: null });
+      setOfficeSettings(from, { autoQueue: null });
     }
   });
 
@@ -680,177 +686,6 @@ function activate(ctx) {
     ctx.power.keepAwake(Object.entries(boards).some(([cwd, cards]) => cards.some((c) => (c.recurrence || c.trigger) && columnAgent(cwd, c))));
   }
 
-  // ---------- Jira: the issues of the office's filter become cards (see jira.js) ----------
-  // The title and the description come from Jira and dont change here; moving the card makes
-  // the transition there. card.jira = { id, key, url, status: { name, category }, updated, gone?, error? }
-  // gone: the issue left the filter. The card stays still, with the link, and can be deleted.
-
-  const jiraFile = path.join(ctx.dataDir, 'jira.json');
-  const jiraOffices = new Map(); // cwd -> { error, checkedAt, count }
-  const jiraPushing = new Set(); // ids of cards with a transition on the way
-  let pollingJira = false;
-
-  // The token is encrypted by the system (Keychain on Mac). Without that, it is not kept.
-  function loadJiraConn() {
-    try {
-      const saved = JSON.parse(fs.readFileSync(path.join(ctx.dataDir, 'jira.json'), 'utf8'));
-      const token = saved.token && ctx.secrets.available() ? ctx.secrets.decrypt(saved.token) : '';
-      return { site: jira.cleanSite(saved.site), email: String(saved.email || ''), token };
-    } catch (err) {
-      if (err.code !== 'ENOENT') console.error('[tasks] jira connection', err);
-      return null;
-    }
-  }
-
-  function saveJiraConn(conn) {
-    if (!conn) {
-      fs.rmSync(jiraFile, { force: true });
-      jiraConnData = null;
-      return;
-    }
-    const token = ctx.secrets.encrypt(conn.token);
-    atomicWrite(jiraFile, JSON.stringify({ site: conn.site, email: conn.email, token }, null, 2), 0o600);
-    jiraConnData = conn;
-  }
-
-  const jiraConn = () => (jiraConnData?.site && jiraConnData.email && jiraConnData.token ? jiraConnData : null);
-
-  async function pollJira() {
-    const conn = jiraConn();
-    if (pollingJira || !conn) return;
-    pollingJira = true;
-    try {
-      for (const cwd of new Set([...Object.keys(officeSettings), ...Object.keys(boards)])) {
-        const cfg = settingsOf(cwd).jira;
-        if (!cfg) {
-          if (unlinkJiraCards(cwd)) touch(cwd); // the office stopped using Jira
-          continue;
-        }
-        const before = JSON.stringify(cardsOf(cwd));
-        try {
-          const count = await syncJiraOffice(conn, cwd, cfg);
-          jiraOffices.set(cwd, { checkedAt: new Date().toISOString(), count });
-        } catch (err) {
-          console.error('[tasks] jira sync', cwd, err.message);
-          jiraOffices.set(cwd, { error: err.code || 'http', detail: err.message, checkedAt: new Date().toISOString() });
-        }
-        if (JSON.stringify(cardsOf(cwd)) !== before) touch(cwd);
-      }
-    } finally {
-      pollingJira = false;
-    }
-  }
-
-  function unlinkJiraCards(cwd) {
-    let changed = false;
-    for (const card of cardsOf(cwd)) {
-      if (card.jira && !card.jira.gone) {
-        card.jira.gone = true;
-        changed = true;
-      }
-    }
-    return changed;
-  }
-
-  // Brings the issue to the card. A transition on the way wins over the status read now.
-  function applyJiraIssue(cwd, card, issue, doneStatus) {
-    delete card.jira.gone;
-    card.jira.url = issue.url;
-    card.jira.key = issue.key;
-    if (issue.updated !== card.jira.updated) {
-      card.title = cleanCardTitle(issue.title) || issue.key;
-      setDetails(card, issue.details);
-      card.jira.updated = issue.updated;
-    }
-    if (jiraPushing.has(card.id)) return;
-    const statusChanged = issue.status.name !== card.jira.status?.name;
-    card.jira.status = issue.status;
-    if (!statusChanged) return;
-    delete card.jira.error;
-    const column = jira.columnFor(issue.status, card.column, doneStatus);
-    // Card being handed to an agent now: it moves on the next sync.
-    if (column !== card.column && !startingCards.has(card.id)) moveCard(cwd, card.id, column, undefined, { by: 'jira' });
-  }
-
-  async function syncJiraOffice(conn, cwd, cfg) {
-    const doneStatus = jira.doneStatusOf(cfg);
-    const issues = await jira.search(conn, jira.officeJql(cfg));
-    const before = JSON.stringify(cardsOf(cwd));
-    const linked = new Map(cardsOf(cwd).filter((c) => c.jira).map((c) => [c.jira.id, c]));
-    const added = [];
-    for (const issue of issues) {
-      const card = linked.get(issue.id);
-      if (card) {
-        linked.delete(issue.id);
-        applyJiraIssue(cwd, card, issue, doneStatus);
-        continue;
-      }
-      if (issue.status.category === 'done') continue; // already closed: it doesnt come in
-      const fresh = {
-        id: crypto.randomUUID(),
-        title: cleanCardTitle(issue.title) || issue.key,
-        column: jira.columnFor(issue.status, null, doneStatus),
-        createdAt: new Date().toISOString(),
-        jira: { id: issue.id, key: issue.key, url: issue.url, status: issue.status, updated: issue.updated },
-      };
-      setDetails(fresh, issue.details); // the text before the board
-      added.push(fresh);
-    }
-    // Left the filter (closed, reassigned, deleted): read the status one last time.
-    for (const card of linked.values()) {
-      if (card.jira.gone || jiraPushing.has(card.id)) continue;
-      try {
-        applyJiraIssue(cwd, card, await jira.getIssue(conn, card.jira.key), doneStatus);
-      } catch (err) {
-        if (err.code !== 'notFound' && err.code !== 'forbidden') throw err;
-      }
-      card.jira.gone = true;
-    }
-    const cards = [...cardsOf(cwd), ...added];
-    if (added.length || JSON.stringify(cards) !== before) saveBoard(cwd, cards);
-    return issues.length;
-  }
-
-  // The card changed column here: make the transition in Jira. If Jira refuses, the card goes back.
-  async function pushJiraMove(cwd, card, from) {
-    const conn = jiraConn();
-    const cfg = settingsOf(cwd).jira;
-    if (!conn || !cfg || card.jira.gone) return;
-    const doneStatus = jira.doneStatusOf(cfg);
-    const column = card.column;
-    if (jira.statusMatches(card.jira.status, column, doneStatus)) return;
-    jiraPushing.add(card.id);
-    try {
-      let list = await jira.transitions(conn, card.jira.key);
-      let tr = jira.pickTransition(list, column, doneStatus);
-      // A workflow that doesnt let you skip a step (To Do -> In Review): go through In Progress first.
-      if (!tr && column !== 'me' && !jira.statusMatches(card.jira.status, 'me', doneStatus)) {
-        const step = jira.pickTransition(list, 'me', doneStatus);
-        if (step) {
-          await jira.transition(conn, card.jira.key, step.id);
-          card.jira.status = { name: step.name, category: step.category };
-          list = await jira.transitions(conn, card.jira.key);
-          tr = jira.pickTransition(list, column, doneStatus);
-        }
-      }
-      if (!tr) throw new jira.JiraError('noTransition');
-      await jira.transition(conn, card.jira.key, tr.id);
-      card.jira.status = { name: tr.name, category: tr.category };
-      delete card.jira.error;
-      jiraPushing.delete(card.id);
-      store.save(cwd, cardsOf(cwd));
-    } catch (err) {
-      console.error('[tasks] jira transition', card.jira.key, err.message);
-      jiraPushing.delete(card.id);
-      card.jira.error = err.code || 'http';
-      // Back to the column that matches the status there (no new transition).
-      const back = jira.statusMatches(card.jira.status, from, doneStatus) ? from : jira.columnFor(card.jira.status, from, doneStatus);
-      if (card.column === column && cardsOf(cwd).includes(card)) moveCard(cwd, card.id, back, undefined, { by: 'jira' });
-      else store.save(cwd, cardsOf(cwd));
-    }
-    pushBoard(cwd);
-  }
-
   // ---------- Window ----------
 
   ctx.handle('list', (cwd) => cardsOf(cwd));
@@ -869,8 +704,6 @@ function activate(ctx) {
   });
   ctx.handle('start', (cwd, id) => startAndPush(cwd, id));
   ctx.handle('delete', (cwd, id) => {
-    const card = findCard(cwd, id);
-    if (card && !jiraDeletable(card)) return cardsOf(cwd);
     return deleteCard(cwd, id, 'you');
   });
   // What happened to one card, the latest first (the card's History).
@@ -878,52 +711,14 @@ function activate(ctx) {
   ctx.handle('deleted', (cwd) => deletedCards(cwd));
   ctx.handle('restore', (cwd, id) => restoreCard(cwd, String(id)));
 
-  // Office settings of the board: automatic queue and the Jira filter.
+  // Office settings of the board: the automatic queue.
   ctx.handle('officeSettings', (cwd) => ({ ...settingsOf(cwd) }));
   ctx.handle('setOfficeSettings', (cwd, patch = {}) => {
     const next = {};
     if (patch.autoQueue !== undefined) next.autoQueue = patch.autoQueue ? true : null;
-    if (patch.jira !== undefined) {
-      const cfg = jira.cleanOfficeJira(patch.jira);
-      if (JSON.stringify(cfg) !== JSON.stringify(settingsOf(cwd).jira || null)) later(pollJira, 500);
-      next.jira = cfg || null;
-    }
     setOfficeSettings(cwd, next);
     ctx.send('officeSettings', { cwd, settings: { ...settingsOf(cwd) } });
     return { ...settingsOf(cwd) };
-  });
-
-  // Jira connection (the extension's settings).
-  ctx.handle('jira.get', () => ({
-    site: jiraConnData?.site || '',
-    email: jiraConnData?.email || '',
-    hasToken: !!jiraConnData?.token,
-    canEncrypt: ctx.secrets.available(),
-  }));
-  // Tests before keeping: a wrong token is not saved. Without a new token, uses the one kept.
-  ctx.handle('jira.connect', async (raw) => {
-    const site = jira.cleanSite(raw?.site);
-    const email = String(raw?.email || '').trim();
-    const token = String(raw?.token || '').trim() || (jiraConnData?.site === site && jiraConnData?.email === email ? jiraConnData.token : '');
-    if (!site || !email || !token) return { error: 'missing' };
-    if (!ctx.secrets.available()) return { error: 'noEncryption' };
-    try {
-      const me = await jira.myself({ site, email, token });
-      saveJiraConn({ site, email, token });
-      later(pollJira, 500);
-      return { ok: true, name: me?.displayName || email };
-    } catch (err) {
-      return { error: err.code || 'http', detail: err.message };
-    }
-  });
-  ctx.handle('jira.disconnect', () => {
-    saveJiraConn(null);
-    jiraOffices.clear();
-  });
-  ctx.handle('jira.office', (cwd) => ({ connected: !!jiraConn(), defaultDone: jira.DEFAULT_DONE_STATUS, ...(jiraOffices.get(cwd) || {}) }));
-  ctx.handle('jira.defaultJql', (project) => {
-    const key = jira.cleanProject(project);
-    return key ? jira.defaultJql(key) : '';
   });
 
   // ---------- MCP tools for the agents ----------
@@ -973,7 +768,6 @@ function activate(ctx) {
           ...(card.from ? { from: card.from } : {}),
           ...(card.trigger ? { trigger: card.trigger.type } : {}),
           ...(card.recurrence ? { recurrence: card.recurrence } : {}),
-          ...(card.jira ? { jira: { key: card.jira.key, url: card.jira.url, status: card.jira.status?.name || '', readOnly: true } } : {}),
         };
       }),
     };
@@ -1015,7 +809,7 @@ function activate(ctx) {
   ctx.mcp.tool({
     name: 'update_task',
     description:
-      "Edit a card on your office's task board. Pass the card id and at least one of title or details. A field you leave out stays as it is; details set to an empty string removes them. Does not move or start the card. Cards that come from Jira (they have a jira field in list_tasks) are read-only and can't be edited.",
+      "Edit a card on your office's task board. Pass the card id and at least one of title or details. A field you leave out stays as it is; details set to an empty string removes them. Does not move or start the card.",
     inputSchema: {
       type: 'object',
       properties: {
@@ -1029,7 +823,6 @@ function activate(ctx) {
     run: (caller, { card_id, title: rawTitle, details: rawDetails }) => {
       const cwd = caller.cwd;
       const card = boardCard(cwd, card_id);
-      if (card.jira) throw new Error(`"${card.title}" comes from Jira (${card.jira.key}) and is read-only here: edit it in Jira (${card.jira.url}). You can only move it, with move_task.`);
       if (rawTitle === undefined && rawDetails === undefined) throw new Error('Pass a title, details or both.');
       const title = rawTitle === undefined ? card.title : cleanCardTitle(rawTitle);
       if (!title) throw new Error('The title is empty.');
@@ -1044,7 +837,7 @@ function activate(ctx) {
   ctx.mcp.tool({
     name: 'move_task',
     description:
-      "Move a card on your office's task board, to the end of its new place. status: \"backlog\" (nobody has it), \"todo\", \"in_progress\", \"review\" (ready for the user to review) or \"done\". assignee: \"me\" (the user) or an agent id from list_tasks; leave it out to keep the card with whoever has it now (a card in the Backlog needs one). Moving does not start the task, the user starts it from the board; a started card goes to In progress and then to Ready to review by itself when the agent finishes. Workflow for your own cards: move a card to \"in_progress\" when you start working on it (it shows as what you are doing now), and to \"review\" as soon as it is finished, before starting the next one. Keep only the card you are working on now in In progress. You can't mark a card as done: \"done\" from you puts it in Ready to review, and the user moves it to Done after checking it. Never delete a card to tidy up the board; the user decides what leaves it. A card that comes from Jira also moves its Jira issue: Backlog -> To Do, a person's row -> In Progress, Done -> the office's review status (In Review).",
+      "Move a card on your office's task board, to the end of its new place. status: \"backlog\" (nobody has it), \"todo\", \"in_progress\", \"review\" (ready for the user to review) or \"done\". assignee: \"me\" (the user) or an agent id from list_tasks; leave it out to keep the card with whoever has it now (a card in the Backlog needs one). Moving does not start the task, the user starts it from the board; a started card goes to In progress and then to Ready to review by itself when the agent finishes. Workflow for your own cards: move a card to \"in_progress\" when you start working on it (it shows as what you are doing now), and to \"review\" as soon as it is finished, before starting the next one. Keep only the card you are working on now in In progress. You can't mark a card as done: \"done\" from you puts it in Ready to review, and the user moves it to Done after checking it. Never delete a card to tidy up the board; the user decides what leaves it.",
     inputSchema: {
       type: 'object',
       properties: {
@@ -1082,20 +875,19 @@ function activate(ctx) {
         }
       }
       pushBoard(cwd);
-      const synced = card.jira && !card.jira.gone ? ` The Jira issue ${card.jira.key} follows; if Jira refuses the move, the card goes back.` : '';
       // Several cards in progress hide which one is being done: remind the agent.
       const others = status === 'in_progress' && caller.id === ownerOf(card) ? cardsOf(cwd).filter((c) => c !== card && c.column === caller.id && statusOf(c) === 'in_progress') : [];
       const nudge = others.length
         ? ` You also have ${others.length} other card(s) in In progress: ${others.slice(0, 5).map((c) => `"${c.title}" (${c.id})`).join(', ')}${others.length > 5 ? ', ...' : ''}. Keep only the card you are working on now in In progress: move the finished ones to "review" and the ones you have not started back to "todo".`
         : '';
-      return `Moved "${card.title}" to ${where}.${note}${synced}${nudge}`;
+      return `Moved "${card.title}" to ${where}.${note}${nudge}`;
     },
   });
 
   ctx.mcp.tool({
     name: 'delete_task',
     description:
-      "Delete a card from your office's task board for good, details included. Use it for cards that are wrong or replaced by another one. For finished work, prefer move_task to \"done\". Cards that come from Jira can't be deleted.",
+      "Delete a card from your office's task board for good, details included. Use it for cards that are wrong or replaced by another one. For finished work, use move_task to \"review\".",
     inputSchema: {
       type: 'object',
       properties: { card_id: { type: 'string', description: 'The card id, from list_tasks or add_task.' } },
@@ -1106,7 +898,6 @@ function activate(ctx) {
       const cwd = caller.cwd;
       const card = boardCard(cwd, card_id);
       if (startingCards.has(card.id)) throw new Error('This card is being delivered to an agent right now. Try again in a moment.');
-      if (!jiraDeletable(card)) throw new Error(`"${card.title}" comes from Jira (${card.jira.key}) and can't be deleted here. It leaves the board on its own when the issue leaves the office's Jira filter. You can move it with move_task.`);
       deleteCard(cwd, card.id, caller.id);
       pushBoard(cwd);
       return `Deleted "${card.title}". The user can restore it from the board.`;
@@ -1162,15 +953,13 @@ function activate(ctx) {
       run: c.run?.state || null,
       tokens: c.run?.tokens || null,
       from: c.from || null,
-      jiraKey: c.jira?.key || null,
-      jiraUrl: c.jira?.url || null,
       runAt: c.run?.at || null,
       createdAt: c.createdAt || null,
       doneAt: c.doneAt || null,
       doneBy: c.doneBy || null,
       activeAt: c.activeAt || null,
-      readOnly: !!c.jira,
-      deletable: jiraDeletable(c),
+      readOnly: false,
+      deletable: true,
     });
     phone('boards', (phoneOffices) => ({
       // Every office the phone shows, with or without cards: you can add the first card there.
@@ -1215,7 +1004,6 @@ function activate(ctx) {
     phone('editCard', (cwd, id, { title: rawTitle, details } = {}) => {
       const card = findCard(cwd, id);
       if (!card) return null;
-      if (card.jira) return { error: 'readOnly' };
       const title = cleanCardTitle(rawTitle);
       if (!title) return { error: 'empty' };
       setDetails(card, details);
@@ -1240,7 +1028,6 @@ function activate(ctx) {
       const card = findCard(cwd, id);
       if (!card) return null;
       if (startingCards.has(id)) return { error: 'busy' };
-      if (!jiraDeletable(card)) return { error: 'readOnly' };
       deleteCard(cwd, id, 'you');
       pushBoard(cwd);
       return { ok: true };
@@ -1281,8 +1068,6 @@ function activate(ctx) {
   every(runDueCards, TICK_MS);
   later(pollTriggers, 20000);
   every(pollTriggers, TRIGGER_POLL_MS);
-  later(pollJira, 8000);
-  every(pollJira, JIRA_POLL_MS);
   updateKeepAwake();
 
   ctx.onDispose(() => {

@@ -24,7 +24,7 @@ review** and **Done**.
 - Done shows the last 5 cards of each person; **Show more** opens the rest.
 - The card dialog has **Assigned to** and **Status**, to move a card without dragging it, and
   **History**: where the card has been and who moved it (you, an agent, the agent's work, a
-  hand-off, Jira or the app).
+  hand-off or the app).
 - **Deleted** on the board lists the cards deleted from it (by you or by an agent), each with
   **Restore**, which brings it back to where it was with its details.
 
@@ -55,9 +55,6 @@ shows **Stopped** instead of working forever.
 
 - **Automatic queue**: whoever is in the office and free takes the next card of their To do, top
   to bottom.
-- **Jira issues as cards**: the issues of a filter show up on the board. Title and description come
-  from Jira and are read-only; moving the card moves the issue.
-- **Jira connection**: site, e-mail and API token. The token is encrypted by the system.
 
 ## For the agents
 

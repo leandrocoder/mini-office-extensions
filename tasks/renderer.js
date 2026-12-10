@@ -4,8 +4,8 @@
 // Done. Click a card to open it (details, repeat, GitHub trigger, hand-off), double click to
 // rename, drag to move, "Start" hands it to the agent of its row.
 //
-// Also: the office's task settings (automatic queue, Jira filter) and the Jira connection behind
-// the gear on the board, a tile, a box and the points in the office panel, "Board: <office>" in
+// Also: the office's task settings (the automatic queue) behind the gear on the board, a tile,
+// a box and the points in the office panel, "Board: <office>" in
 // the palette (⌘P) and card hits in the search. A card's History and the board's Deleted list
 // read the office's log (main.js), where every move says who made it.
 // The data and everything that moves cards by itself is in main.js.
@@ -19,7 +19,7 @@ MiniOffice.extension((ext) => {
   let boards = {}; // cwd -> cards
   let starting = new Set(); // ids of cards being handed to an agent
   let pending = []; // offices with a task not done
-  let officeSettings = {}; // cwd -> { autoQueue?, jira? }
+  let officeSettings = {}; // cwd -> { autoQueue? }
   let loaded = false;
 
   let selected = null; // office shown on the screen
@@ -301,7 +301,7 @@ MiniOffice.extension((ext) => {
   // ---------- Deleted cards and a card's history (the office's log in main.js) ----------
 
   const nameOfPerson = (id) => (id === 'me' ? meName() : ext.agents.get(id)?.name || '?');
-  // Who did it: you, an agent, the agent's run, a hand-off, Jira or the app.
+  // Who did it: you, an agent, the agent's run, a hand-off or the app (Jira: older entries).
   function whoText(entry) {
     if (entry.by === 'you') return t('history.you');
     if (entry.by === 'run') return t('history.run', { name: nameOfPerson(entry.agent) });
@@ -500,13 +500,12 @@ MiniOffice.extension((ext) => {
     if (now) node.append(el('span', 'card-now', `● ${t('board.now')}`));
     node.draggable = !isStarting;
     node.dataset.id = card.id;
-    node.title = card.jira ? t('jira.cardHint') : t('board.editHint');
+    node.title = t('board.editHint');
     const del = button('card-delete', '×', () => {
       if (confirm(t('confirm.deleteCard', { title: card.title }))) boardDo(cwd, ext.invoke('delete', cwd, card.id));
     }, t('board.delete'));
-    del.hidden = isStarting || (card.jira && !card.jira.gone); // a Jira card only leaves when it leaves the filter
+    del.hidden = isStarting;
     node.append(el('span', 'card-text', card.title), del);
-    if (card.jira) node.append(renderCardJira(card));
     if (card.hasDetails) {
       const mark = el('span', 'card-details-mark');
       mark.title = t('board.hasDetails');
@@ -530,7 +529,7 @@ MiniOffice.extension((ext) => {
       cardClickTimer = setTimeout(() => openCardForm(cwd, card), CARD_CLICK_MS);
     });
     node.addEventListener('dblclick', (ev) => {
-      if (ignoresClick(ev) || card.jira) return; // the Jira title doesnt change here
+      if (ignoresClick(ev)) return;
       clearTimeout(cardClickTimer);
       editCard(cwd, node, card);
     });
@@ -673,23 +672,6 @@ MiniOffice.extension((ext) => {
     return btn;
   }
 
-  // The issue key (opens it in Jira) and, when it applies, the error or out-of-filter note.
-  function renderCardJira(card) {
-    const box = el('div', 'card-jira-row');
-    const link = el('a', 'card-jira', card.jira.key);
-    link.href = card.jira.url;
-    link.title = [t('jira.open'), card.jira.status?.name].filter(Boolean).join(' · ');
-    link.addEventListener('click', (ev) => {
-      ev.preventDefault();
-      ev.stopPropagation();
-      ext.ui.openExternal(card.jira.url);
-    });
-    box.append(link);
-    const note = card.jira.error ? t(`jira.error.${card.jira.error}`) : card.jira.gone ? t('jira.gone') : '';
-    if (note) box.append(el('span', `card-jira-warn${card.jira.error ? ' failed' : ''}`, note));
-    return box;
-  }
-
   // ---------- Drag and drop ----------
 
   const cardSlot = el('div', 'card-slot');
@@ -734,7 +716,7 @@ MiniOffice.extension((ext) => {
     });
   }
 
-  // ---------- Filter: a checkbox per person (row), like in Jira. None checked = all. ----------
+  // ---------- Filter: a checkbox per person (row). None checked = all. ----------
 
   function filterOption(key, label, checked, onChange, { avatar, profession } = {}) {
     const row = el('label', 'filter-option');
@@ -820,10 +802,6 @@ MiniOffice.extension((ext) => {
   modal.innerHTML = `
     <form id="card-form" class="dialog" autocomplete="off">
       <h2 class="c-title"></h2>
-      <div class="card-jira-note c-jira" hidden>
-        <a href="#" class="card-jira c-jira-link"></a>
-        <span class="c-jira-hint"></span>
-      </div>
       <label for="c-name" class="c-name-label"></label>
       <textarea id="c-name" rows="2" maxlength="300"></textarea>
       <div class="c-place">
@@ -881,17 +859,12 @@ MiniOffice.extension((ext) => {
   const cNext = q('#c-next');
   const cTrigger = q('#c-trigger');
   const cHandoff = q('.c-handoff');
-  const cJira = q('.c-jira');
-  const cJiraLink = q('.c-jira-link');
-  const cExtras = q('.c-extras');
-  const cSave = q('.c-save');
   const cOwner = q('#c-owner');
   const cStage = q('#c-stage');
 
   function labelModal() {
     const set = (sel, key, app = false) => (q(sel).textContent = app ? appT(key) : t(key));
     set('.c-title', 'board.detailsTitle');
-    set('.c-jira-hint', 'jira.readOnlyHint');
     set('.c-name-label', 'board.cardName');
     set('.c-owner-label', 'board.assignedTo');
     set('.c-stage-label', 'board.status');
@@ -915,11 +888,6 @@ MiniOffice.extension((ext) => {
   }
   labelModal();
 
-  cJiraLink.addEventListener('click', (ev) => {
-    ev.preventDefault();
-    if (cJiraLink.dataset.url) ext.ui.openExternal(cJiraLink.dataset.url);
-  });
-
   let openedCard = null; // { cwd, id, title, details, recurrence, repeat, nextInput } as it was when opened
   let draftHandoff = []; // ids of the next ones (or 'me'), in order
   let autoNext = false; // the next run follows the interval until you pick one
@@ -938,9 +906,8 @@ MiniOffice.extension((ext) => {
     const owner = card.column === 'done' ? (known.has(card.doneBy) ? card.doneBy : 'me') : known.has(card.column) ? card.column : '';
     cOwner.value = owner;
     cStage.value = owner ? stageOf(card) : 'todo';
-    // A Jira card moves on the board only (dragging), like before.
-    cOwner.disabled = !!card.jira;
-    cStage.disabled = !owner || !!card.jira;
+    cOwner.disabled = false;
+    cStage.disabled = !owner;
   }
   cOwner.addEventListener('change', () => {
     cStage.disabled = !cOwner.value;
@@ -1016,15 +983,6 @@ MiniOffice.extension((ext) => {
     cTrigger.value = card.trigger?.type || '';
     draftHandoff = [...(card.handoff || [])];
     autoNext = !rec;
-    // A Jira card is read only; its content changes there.
-    const fromJira = !!card.jira;
-    cJira.hidden = !fromJira;
-    cJiraLink.textContent = fromJira ? `${card.jira.key} ↗` : '';
-    cJiraLink.dataset.url = fromJira ? card.jira.url : '';
-    cName.readOnly = fromJira;
-    cDetails.readOnly = fromJira;
-    cExtras.hidden = fromJira;
-    cSave.hidden = fromJira;
     fillPlace(cwd, card);
     openedCard = { cwd, id: card.id, title: card.title, details, recurrence: rec, owner: cOwner.value, stage: cStage.value, repeat: repeatSnapshot(), nextInput: cNext.value };
     renderHandoff();
@@ -1097,26 +1055,7 @@ MiniOffice.extension((ext) => {
     } else if (ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey)) form.requestSubmit();
   });
 
-  // ---------- Office task settings and the Jira connection ----------
-
-  function field(labelText, input, hint) {
-    const box = el('div');
-    const label = el('label', '', labelText);
-    box.append(label, input);
-    if (hint) box.append(el('p', 'hint', hint));
-    return box;
-  }
-
-  function input(type, value, { mono = false, placeholder = '', max } = {}) {
-    const node = el(type === 'textarea' ? 'textarea' : 'input', mono ? 'mono' : '');
-    if (type !== 'textarea') node.type = type;
-    else node.rows = 2;
-    node.value = value || '';
-    node.spellcheck = false;
-    if (placeholder) node.placeholder = placeholder;
-    if (max) node.maxLength = max;
-    return node;
-  }
+  // ---------- Office task settings ----------
 
   function renderSettings(container, cwd) {
     const office = ext.offices.get(cwd);
@@ -1133,99 +1072,13 @@ MiniOffice.extension((ext) => {
     queueBox.addEventListener('change', () => ext.invoke('setOfficeSettings', cwd, { autoQueue: queueBox.checked }));
     queue.append(queueBox, el('span', '', t('officeForm.autoQueue')));
 
-    // Jira filter of the office
-    const jira = settings.jira || {};
-    const project = input('text', jira.project, { mono: true, placeholder: t('jira.projectPlaceholder'), max: 20 });
-    const jql = input('textarea', jira.jql, { mono: true });
-    const done = input('text', jira.doneStatus, { max: 60 });
-    const status = el('p', 'hint');
-    const jiraBox = el('div');
-    const offNote = el('p', 'hint', t('jira.officeNotConnected'));
-    const paintJql = async () => {
-      jql.placeholder = (await ext.invoke('jira.defaultJql', project.value)) || t('jira.jqlPlaceholder');
-    };
-    project.addEventListener('input', paintJql);
-    paintJql();
-    const saveJira = button('', t('settings.saveJira'), async () => {
-      await ext.invoke('setOfficeSettings', cwd, { jira: { project: project.value, jql: jql.value, doneStatus: done.value } });
-      status.textContent = t('settings.saved');
-    });
-    const row = el('div', 'tk-row');
-    row.append(saveJira);
-    jiraBox.append(field(t('jira.office'), project), field(t('jira.jql'), jql), field(t('jira.doneStatus'), done), row, status);
-    ext.invoke('jira.office', cwd).then((info) => {
-      done.placeholder = info.defaultDone;
-      // Not connected: only the note, but what was set up stays.
-      jiraBox.hidden = !info.connected && !settings.jira;
-      offNote.hidden = info.connected;
-      if (info.error) status.textContent = t(`jira.error.${info.error}`) + (info.detail ? ` (${info.detail})` : '');
-      else if (info.checkedAt) status.textContent = t('jira.officeSynced', { count: info.count, when: ext.ui.when(info.checkedAt) });
-    });
-
     root.append(
       head,
       el('h3', '', t('settings.queueTitle')),
       queue,
       el('p', 'hint', t('officeForm.autoQueueHint')),
-      el('h3', '', t('settings.jiraOfficeTitle')),
-      offNote,
-      jiraBox,
-      el('p', 'hint', t('jira.officeHint')),
-      renderJiraConnection(),
     );
     container.replaceChildren(root);
-  }
-
-  // The Jira connection, for all offices: site, e-mail and API token (kept encrypted).
-  function renderJiraConnection() {
-    const box = el('div');
-    const site = input('text', '', { mono: true, placeholder: t('jira.sitePlaceholder') });
-    const email = input('email', '');
-    const token = input('password', '');
-    token.autocomplete = 'off';
-    const status = el('p', 'hint');
-    const tokenHint = el('p', 'hint');
-    const link = el('a', 'external', 'id.atlassian.com');
-    link.href = 'https://id.atlassian.com/manage-profile/security/api-tokens';
-    link.addEventListener('click', (ev) => {
-      ev.preventDefault();
-      ext.ui.openExternal(link.href);
-    });
-    tokenHint.append(el('span', '', `${t('jira.tokenHint')} `), link);
-    const disconnect = button('link', t('jira.disconnect'), async () => {
-      if (!confirm(t('jira.disconnectConfirm'))) return;
-      await ext.invoke('jira.disconnect');
-      load();
-    });
-    const connect = button('', t('jira.connect'), async () => {
-      connect.disabled = true;
-      status.className = 'hint';
-      status.textContent = t('jira.connecting');
-      const result = await ext.invoke('jira.connect', { site: site.value, email: email.value, token: token.value });
-      connect.disabled = false;
-      if (result.ok) {
-        await load();
-        status.textContent = t('jira.connectedAs', { name: result.name });
-      } else {
-        status.className = 'hint failed';
-        status.textContent = t(`jira.error.${result.error}`) + (result.detail ? ` (${result.detail})` : '');
-      }
-    });
-    async function load() {
-      const info = await ext.invoke('jira.get');
-      site.value = info.site;
-      email.value = info.email;
-      token.value = '';
-      token.placeholder = info.hasToken ? t('jira.tokenSaved') : '';
-      disconnect.hidden = !info.hasToken;
-      status.className = 'hint';
-      status.textContent = !info.canEncrypt ? t('jira.error.noEncryption') : info.hasToken ? t('jira.connected') : t('jira.notConnected');
-    }
-    load();
-    const row = el('div', 'tk-row');
-    row.append(connect, disconnect);
-    box.append(el('h3', '', t('settings.jiraTitle')), el('p', 'hint', t('jira.intro')), field(t('jira.site'), site), field(t('jira.email'), email), field(t('jira.token'), token), tokenHint, row, status);
-    return box;
   }
 
   // ---------- Registration ----------

@@ -157,3 +157,23 @@ test('opening with an agent that is gone: its cards go to the Backlog, with a li
     app.stop();
   }
 });
+
+test('cards and settings left from the old Jira integration become plain', () => {
+  const first = fakeApp();
+  const c = add(first, 'PROJ-1 Old issue', 'a1');
+  first.stop();
+  const file = fs.readdirSync(path.join(first.dataDir, 'boards'))[0];
+  const board = JSON.parse(fs.readFileSync(path.join(first.dataDir, 'boards', file)));
+  board.cards[0].jira = { id: '1', key: 'PROJ-1', url: 'https://x.atlassian.net/browse/PROJ-1' };
+  fs.writeFileSync(path.join(first.dataDir, 'boards', file), JSON.stringify(board));
+  fs.writeFileSync(path.join(first.dataDir, 'jira.json'), '{}');
+  const app = fakeApp({ dataDir: first.dataDir });
+  try {
+    assert.equal(app.card(c.id).jira, undefined);
+    assert.equal(fs.existsSync(path.join(first.dataDir, 'jira.json')), false);
+    app.call('rename', CWD, c.id, 'Renamed');
+    assert.equal(app.card(c.id).title, 'Renamed');
+  } finally {
+    app.stop();
+  }
+});

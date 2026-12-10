@@ -650,58 +650,13 @@
   flex: 1;
 }
 
-/* A card from Jira: the key opens the issue in the browser. */
-
-.card-jira-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  margin-top: 6px;
-}
-
-.card-jira {
-  display: inline-block;
-  padding: 1px 6px;
-  font-family: Menlo, 'SF Mono', Monaco, monospace;
-  font-size: 11px;
-  border-radius: 4px;
-  background: var(--hover);
-  color: var(--muted);
-  text-decoration: none;
-}
-
-.card-jira:hover {
-  color: var(--text, inherit);
-  text-decoration: underline;
-}
-
-.card-jira-warn {
-  font-size: 11px;
-  color: var(--muted);
-}
-
-.card-jira-warn.failed {
-  color: var(--accent);
-}
-
-.card-jira-note {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 8px;
-  font-size: 12px;
-  color: var(--muted);
-}
-
 /* ---------- Board head: office settings button ---------- */
 
 .board-head .board-settings-btn {
   align-self: center;
 }
 
-/* ---------- Office task settings (automatic queue, Jira) and the Jira connection ---------- */
+/* ---------- Office task settings (automatic queue) ---------- */
 
 .tk-settings {
   flex: 1;
