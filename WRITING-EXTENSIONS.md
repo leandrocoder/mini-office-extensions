@@ -258,7 +258,9 @@ Everything registered through `ctx` goes away when the extension is turned off.
 
 ## Window part (`renderer.js`)
 
-The script is loaded from `mo-ext://<id>/renderer.js` and starts with:
+The script is loaded from `mo-ext://<id>/renderer.js` as a plain script, so every extension's
+`renderer.js` shares the page's global scope: keep your names inside a function (a top-level
+`const` with the same name in two extensions stops the second one from loading). It starts with:
 
 ```js
 MiniOffice.extension((ext) => {

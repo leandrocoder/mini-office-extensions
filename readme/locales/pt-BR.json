@@ -1,0 +1,21 @@
+{
+  "title": "Readme",
+  "noOffice": "Nenhum escritório ainda. Crie um na barra lateral de Funcionários.",
+  "scanning": "Procurando os repositórios deste escritório…",
+  "empty": "Nenhum README ou arquivo Markdown na pasta deste escritório.",
+  "pick": "Escolha um arquivo na barra lateral.",
+  "repos": "{n} repositórios",
+  "back": "Voltar",
+  "forward": "Avançar",
+  "reload": "Procurar os arquivos de novo",
+  "reveal": "Mostrar na pasta",
+  "notFound": "\"{file}\" não foi encontrado neste escritório.",
+  "noReadme": "\"{file}\" não tem README.",
+  "tooBig": "Este arquivo é grande demais para mostrar aqui.",
+  "binary": "Este arquivo não é texto.",
+  "openDefault": "Abrir com o app padrão",
+  "outside": "Esse link leva para fora da pasta do escritório.",
+  "webImage": "Imagens da internet não carregam aqui.",
+  "libFailed": "O leitor de Markdown não carregou. Tente recarregar a extensão.",
+  "palette": "Readme: {office}"
+}
