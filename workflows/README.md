@@ -42,6 +42,23 @@ Each workflow has a **Runs as** agent:
 Agent steps use the workflow's agent unless they pick another one. The avatars of the agents show
 next to each workflow.
 
+## Schedule
+
+A workflow can also run by itself. Pick it under **Schedule** in the editor:
+
+- **Every day** at a time.
+- **Every N minutes or hours**, counted from when the schedule was saved.
+- **On days of the week** (pick the days) at a time.
+
+Times are the computer's local time. The card shows the schedule and the next run, and a run the
+schedule started has a ⏰ next to its state. Scheduled runs only happen while the app is open: the
+ones missed while it was closed are skipped, and so is a run that comes while the last one is still
+going. While a workflow has a schedule, the app asks to keep the computer awake (only with "Keep the
+computer awake" on in the settings).
+
+Nobody starts a scheduled run, so it can't use the current agent: a scheduled workflow with agent
+steps needs a fixed employee in **Runs as** or in each agent step.
+
 ## Did it work?
 
 When a run ends, the window shows a toast: green when every step worked (with how long it took),

@@ -120,7 +120,7 @@
                     'div',
                     { class: 'wf-row-text' },
                     el('div', { class: 'card-title', text: wf.name }),
-                    el('div', { class: 'card-meta', text: [ext.t(wf.steps.length === 1 ? 'phone.oneStep' : 'phone.steps', { n: wf.steps.length }), current ? ext.t('phone.fromChat') : runAs?.name].filter(Boolean).join(' · ') }),
+                    el('div', { class: 'card-meta', text: [ext.t(wf.steps.length === 1 ? 'phone.oneStep' : 'phone.steps', { n: wf.steps.length }), current ? ext.t('phone.fromChat') : runAs?.name, wf.schedule ? `⏰ ${ext.t('phone.scheduled')}` : ''].filter(Boolean).join(' · ') }),
                   ),
                   el('button', {
                     type: 'button',

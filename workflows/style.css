@@ -378,3 +378,67 @@
   color: var(--muted);
   overflow-wrap: anywhere;
 }
+
+/* Schedule: a line on the card and the form in the editor. */
+.wf-schedule {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin: 4px 0 2px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.wf-schedule-next {
+  opacity: 0.8;
+}
+
+.wf-sched-row,
+.wf-sched-days {
+  align-items: center;
+  margin-top: 0;
+}
+
+.wf-sched-days {
+  margin-top: 6px;
+}
+
+.wf-sched-at {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.wf-sched-time {
+  width: auto;
+}
+
+.wf-sched-every {
+  width: 70px;
+}
+
+.wf-day {
+  min-width: 42px;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  text-transform: capitalize;
+}
+
+.wf-day:hover {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.wf-day.on {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.wf-sched-warn {
+  color: var(--danger, #e5534b);
+}

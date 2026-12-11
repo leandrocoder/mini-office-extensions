@@ -1,12 +1,12 @@
 {
   "id": "workflows",
   "name": "Workflows",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "author": "Mini Office",
   "description": {
-    "en": "Save terminal commands and requests to agents as steps and run them with one button. Opens from its icon on the left bar, and from the agent page.",
-    "pt-BR": "Cadastre comandos no terminal e pedidos a agentes como passos e rode tudo com um botão. Abre pelo ícone na barra da esquerda e pela página do agente.",
-    "es": "Guarda comandos de terminal y pedidos a agentes como pasos y ejecútalos con un botón. Se abre desde su ícono en la barra izquierda y desde la página del agente."
+    "en": "Save terminal commands and requests to agents as steps and run them with one button or on a schedule. Opens from its icon on the left bar, and from the agent page.",
+    "pt-BR": "Cadastre comandos no terminal e pedidos a agentes como passos e rode tudo com um botão ou num horário agendado. Abre pelo ícone na barra da esquerda e pela página do agente.",
+    "es": "Guarda comandos de terminal y pedidos a agentes como pasos y ejecútalos con un botón o en un horario programado. Se abre desde su ícono en la barra izquierda y desde la página del agente."
   },
   "main": "main.js",
   "renderer": "renderer.js",

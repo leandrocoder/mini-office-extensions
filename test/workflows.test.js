@@ -128,3 +128,105 @@ test('resolveAgents fills current and workflow agents', () => {
   assert.deepEqual(workflowAgents(wf), ['@current', 'bia']);
   assert.deepEqual(workflowAgents({ ...wf, agent: 'bia' }), ['bia']);
 });
+
+// ---------- Schedule ----------
+
+const { cleanSchedule, nextRun } = require('../workflows/schedule');
+
+test('cleanSchedule keeps valid schedules and drops broken ones', () => {
+  const now = new Date(2026, 2, 10, 12, 0).getTime();
+  assert.deepEqual(cleanSchedule({ kind: 'daily', time: '09:30' }), { kind: 'daily', time: '09:30' });
+  assert.equal(cleanSchedule({ kind: 'daily', time: '25:00' }), null);
+  assert.deepEqual(cleanSchedule({ kind: 'weekly', days: [5, 1, 1, 9], time: '18:00' }), { kind: 'weekly', days: [1, 5], time: '18:00' });
+  assert.equal(cleanSchedule({ kind: 'weekly', days: [], time: '18:00' }), null);
+  assert.deepEqual(cleanSchedule({ kind: 'interval', every: '15', unit: 'minutes' }, null, now), { kind: 'interval', every: 15, unit: 'minutes', since: new Date(now).toISOString() });
+  assert.equal(cleanSchedule({ kind: 'interval', every: 0, unit: 'minutes' }), null);
+  assert.equal(cleanSchedule({ kind: 'interval', every: 2, unit: 'days' }), null);
+  assert.equal(cleanSchedule(null), null);
+});
+
+test('an interval that did not change keeps its grid', () => {
+  const prev = { kind: 'interval', every: 2, unit: 'hours', since: '2026-03-01T10:15:00.000Z' };
+  assert.equal(cleanSchedule({ kind: 'interval', every: 2, unit: 'hours' }, prev).since, prev.since);
+  assert.notEqual(cleanSchedule({ kind: 'interval', every: 3, unit: 'hours' }, prev).since, prev.since);
+});
+
+test('nextRun of an interval skips what was missed and keeps the minute', () => {
+  const sc = { kind: 'interval', every: 2, unit: 'hours', since: '2026-03-09T01:15:00.000Z' };
+  assert.equal(new Date(nextRun(sc, Date.parse('2026-03-10T12:00:00Z'))).toISOString(), '2026-03-10T13:15:00.000Z');
+  assert.equal(new Date(nextRun(sc, Date.parse('2026-03-10T13:15:00Z'))).toISOString(), '2026-03-10T15:15:00.000Z');
+});
+
+test('nextRun of a daily schedule is today if still ahead, else tomorrow', () => {
+  const now = new Date(2026, 2, 10, 8, 0).getTime();
+  assert.equal(nextRun({ kind: 'daily', time: '09:00' }, now), new Date(2026, 2, 10, 9, 0).getTime());
+  assert.equal(nextRun({ kind: 'daily', time: '07:00' }, now), new Date(2026, 2, 11, 7, 0).getTime());
+  assert.equal(nextRun({ kind: 'daily', time: '08:00' }, now), new Date(2026, 2, 11, 8, 0).getTime());
+});
+
+test('nextRun of a weekly schedule picks the next chosen weekday', () => {
+  const tue = new Date(2026, 2, 10, 20, 0); // Tuesday
+  assert.equal(tue.getDay(), 2);
+  const sc = { kind: 'weekly', days: [1, 5], time: '09:00' }; // Mon, Fri
+  assert.equal(nextRun(sc, tue.getTime()), new Date(2026, 2, 13, 9, 0).getTime());
+  const fri = new Date(2026, 2, 13, 10, 0).getTime();
+  assert.equal(nextRun(sc, fri), new Date(2026, 2, 16, 9, 0).getTime());
+  assert.equal(nextRun({ kind: 'weekly', days: [2], time: '21:00' }, tue.getTime()), new Date(2026, 2, 10, 21, 0).getTime());
+});
+
+test('cleanWorkflows keeps a schedule only when nobody needs to be open', () => {
+  const daily = { kind: 'daily', time: '09:00' };
+  const list = cleanWorkflows(
+    [
+      { id: 'a', schedule: daily, steps: [{ type: 'shell', command: 'npm test' }] },
+      { id: 'b', schedule: daily, steps: [{ type: 'claude', prompt: 'review' }] },
+      { id: 'c', agent: 'ana', schedule: daily, steps: [{ type: 'claude', prompt: 'review' }] },
+      { id: 'd', schedule: { kind: 'weekly', days: [], time: '09:00' }, steps: [{ type: 'shell', command: 'ls' }] },
+    ],
+    ['ana'],
+  );
+  assert.deepEqual(list.map((w) => w.schedule || null), [daily, null, daily, null]);
+});
+
+test('main runs a scheduled workflow when it is due, as its agent, and plans the next one', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: new Date(2026, 2, 10, 8, 59, 50).getTime() });
+  const store = {
+    workflows: {
+      '/office': [
+        { id: 'w', name: 'Morning', agent: 'ana', schedule: { kind: 'daily', time: '09:00' }, steps: [{ type: 'claude', agentId: '@workflow', prompt: 'standup' }] },
+        { id: 'm', name: 'Manual', agent: '@current', steps: [{ type: 'shell', command: 'ls' }] },
+      ],
+    },
+  };
+  const handlers = {};
+  const sent = [];
+  const asked = [];
+  let awake = null;
+  const ctx = {
+    storage: { get: (k, d) => store[k] ?? d, set: (k, v) => (store[k] = v) },
+    shell: { run: async () => ({ code: 0, output: '' }) },
+    agents: { ask: async (id, prompt) => (asked.push([id, prompt]), { output: 'ok' }), list: () => [{ id: 'ana' }] },
+    offices: { get: () => ({ name: 'Office' }) },
+    power: { keepAwake: (on) => (awake = on) },
+    send: (ch, data) => sent.push([ch, data]),
+    notify: () => {},
+    t: (k) => k,
+    log: () => {},
+    handle: (name, fn) => (handlers[name] = fn),
+    on: () => {},
+    onDispose: (fn) => (handlers.dispose = fn),
+  };
+  require('../workflows/main').activate(ctx);
+  assert.equal(awake, true);
+  assert.deepEqual(handlers.next('/office'), { w: new Date(2026, 2, 10, 9, 0).getTime() });
+  t.mock.timers.tick(15000);
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(asked, [['ana', 'standup']]);
+  assert.equal(sent.find(([ch, s]) => ch === 'state' && s.state === 'running')[1].by, 'schedule');
+  assert.deepEqual(handlers.next('/office'), { w: new Date(2026, 2, 11, 9, 0).getTime() });
+  // Turning the schedule off forgets it.
+  handlers.save('/office', store.workflows['/office'].map(({ schedule, ...w }) => w));
+  assert.deepEqual(handlers.next('/office'), {});
+  assert.equal(awake, false);
+  handlers.dispose();
+});

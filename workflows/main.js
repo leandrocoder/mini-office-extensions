@@ -1,8 +1,11 @@
 // Workflows extension, main process part: keeps the workflows of each office in the
-// extension storage and runs them with ctx.shell.run and ctx.agents.ask.
+// extension storage and runs them with ctx.shell.run and ctx.agents.ask. Scheduled workflows run
+// by themselves while the app is open (schedule.js).
 const { cleanWorkflows, createRunner, resolveAgents } = require('./runner');
+const { nextRun } = require('./schedule');
 
 const KEY = 'workflows'; // storage: { [cwd]: [workflow] }
+const TICK_MS = 15 * 1000;
 
 function activate(ctx) {
   const all = () => ctx.storage.get(KEY, {});
@@ -19,15 +22,85 @@ function activate(ctx) {
     },
   });
 
+  // ---------- Schedule ----------
+
+  // `${cwd}\n${id}` -> { at, plan }: the next run, and the schedule it came from (JSON), so an
+  // edit to the schedule plans it again.
+  const next = new Map();
+  const key = (cwd, id) => `${cwd}\n${id}`;
+
+  // The next runs of an office, for the screen: { [id]: ms }.
+  function nextOf(cwd) {
+    const out = {};
+    for (const wf of forOffice(cwd)) {
+      const n = next.get(key(cwd, wf.id));
+      if (n) out[wf.id] = n.at;
+    }
+    return out;
+  }
+
+  // Keeps `next` in step with the saved schedules. Returns the offices whose plan changed.
+  function plan(now = Date.now()) {
+    const changed = new Set();
+    const keep = new Set();
+    for (const [cwd, list] of Object.entries(all())) {
+      for (const wf of list) {
+        if (!wf.schedule) continue;
+        const k = key(cwd, wf.id);
+        const json = JSON.stringify(wf.schedule);
+        keep.add(k);
+        if (next.get(k)?.plan === json) continue;
+        next.set(k, { at: nextRun(wf.schedule, now), plan: json });
+        changed.add(cwd);
+      }
+    }
+    for (const k of next.keys()) {
+      if (keep.has(k)) continue;
+      next.delete(k);
+      changed.add(k.split('\n')[0]);
+    }
+    if (ctx.power?.keepAwake) ctx.power.keepAwake(next.size > 0);
+    return changed;
+  }
+
+  const sendNext = (cwd) => ctx.send('next', { cwd, next: nextOf(cwd) });
+
+  // Runs what is due. A run still going when the next one comes skips that one.
+  function tick() {
+    const now = Date.now();
+    const changed = plan(now);
+    for (const [cwd, list] of Object.entries(all())) {
+      for (const wf of list) {
+        const n = next.get(key(cwd, wf.id));
+        if (!n || n.at === null || n.at > now) continue;
+        n.at = nextRun(wf.schedule, now);
+        changed.add(cwd);
+        if (runner.isRunning(cwd, wf.id)) continue;
+        const { wf: ready, error } = resolveAgents(wf, null);
+        if (error) {
+          ctx.log('scheduled run skipped', wf.name, error);
+          ctx.notify(`${ctx.offices.get(cwd)?.name || ''}: ${wf.name}`, ctx.t('error.scheduleAgent'));
+          continue;
+        }
+        runner.run(cwd, ready, { by: 'schedule' }).catch((err) => ctx.log('scheduled run failed', err));
+      }
+    }
+    for (const cwd of changed) sendNext(cwd);
+  }
+
+  // ---------- Window ----------
+
   ctx.handle('list', (cwd) => forOffice(cwd));
+  ctx.handle('next', (cwd) => nextOf(cwd));
 
   ctx.handle('save', (cwd, list) => {
-    const clean = cleanWorkflows(list, ctx.agents.list(cwd).map((a) => a.id));
+    const clean = cleanWorkflows(list, ctx.agents.list(cwd).map((a) => a.id), forOffice(cwd));
     const data = all();
     if (clean.length) data[cwd] = clean;
     else delete data[cwd];
     ctx.storage.set(KEY, data);
     runner.forget(cwd, clean.map((w) => w.id));
+    for (const c of plan()) sendNext(c);
     return clean;
   });
 
@@ -54,9 +127,17 @@ function activate(ctx) {
     data[to] = [...(data[to] || []), ...data[from]];
     delete data[from];
     ctx.storage.set(KEY, data);
+    for (const c of plan()) sendNext(c);
   });
 
-  ctx.onDispose(() => runner.cancelAll());
+  plan();
+  const timer = setInterval(tick, TICK_MS);
+
+  ctx.onDispose(() => {
+    clearInterval(timer);
+    if (ctx.power?.keepAwake) ctx.power.keepAwake(false);
+    runner.cancelAll();
+  });
 }
 
 module.exports = { activate };

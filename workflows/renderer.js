@@ -13,6 +13,7 @@ MiniOffice.extension((ext) => {
 
   const workflows = new Map(); // cwd -> [workflow], loaded when the tab opens
   const runs = new Map(); // key -> last run state
+  const nextRuns = new Map(); // cwd -> { [id]: ms } next scheduled run (main.js plans them)
   const openOutput = new Set(); // `${key}\n${step}`: outputs left open
   let editing = null; // { cwd, id|null, name, steps } while the editor is open
   let body = null; // the screen body while it is open
@@ -68,7 +69,9 @@ MiniOffice.extension((ext) => {
     let list;
     let states;
     try {
-      [list, states] = await Promise.all([ext.invoke('list', cwd), ext.invoke('runs', cwd)]);
+      let next;
+      [list, states, next] = await Promise.all([ext.invoke('list', cwd), ext.invoke('runs', cwd), ext.invoke('next', cwd).catch(() => ({}))]);
+      nextRuns.set(cwd, next || {});
     } finally {
       loading.delete(cwd);
     }
@@ -134,6 +137,32 @@ MiniOffice.extension((ext) => {
     for (const id of agentsOf(wf)) box.append(avatar(id, current));
     return box;
   }
+  // ---------- Schedule ----------
+
+  // Short weekday names in the app's language, 0 = Sunday (2026-01-04 was a Sunday).
+  const dayName = (d) => new Date(2026, 0, 4 + d).toLocaleDateString(ext.locale(), { weekday: 'short' });
+
+  // "Every day at 09:00", "Mon, Wed at 18:30", "Every 30 minutes".
+  function scheduleText(sc) {
+    if (sc.kind === 'daily') return t('schedule.dailyAt', { time: sc.time });
+    if (sc.kind === 'weekly') return t('schedule.daysAt', { days: sc.days.map(dayName).join(', '), time: sc.time });
+    return t(`schedule.every.${sc.unit}${sc.every === 1 ? '.one' : ''}`, { n: sc.every });
+  }
+
+  // When the next run is: "14:30", "tomorrow 09:00", "Fri 09:00", or a date.
+  function whenText(ms) {
+    const at = new Date(ms);
+    const day = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    const days = Math.round((day(at) - day(new Date())) / 86400000);
+    if (days <= 0) return clock(ms);
+    if (days === 1) return t('schedule.tomorrow', { time: clock(ms) });
+    if (days < 7) return `${dayName(at.getDay())} ${clock(ms)}`;
+    return `${at.toLocaleDateString(ext.locale(), { day: 'numeric', month: 'short' })} ${clock(ms)}`;
+  }
+
+  // The workflow asks the current agent for something: a schedule can't run it.
+  const needsCurrent = (agent, steps) => agent === CURRENT && steps.some((s) => s.type === 'claude' && (s.agentId === WORKFLOW || s.agentId === CURRENT || !s.agentId));
+
   const clock = (ms) => new Date(ms).toLocaleTimeString(ext.locale(), { hour: '2-digit', minute: '2-digit' });
   // 8s, 1m 05s, 1h 02m
   function took(ms) {
@@ -229,7 +258,8 @@ MiniOffice.extension((ext) => {
     if (agentsOf(wf).length) title.append(el('span', 'wf-who', agentName(wf.agent || CURRENT)));
     if (state) {
       const who = state.runAs ? ` · ${ext.agents.get(state.runAs)?.name || ''}` : '';
-      title.append(el('span', `wf-badge ${state.state}`, `${t(`state.${state.state}`)} · ${clock(state.endedAt || state.startedAt)}${who}`));
+      const by = state.by === 'schedule' ? `⏰ ` : '';
+      title.append(el('span', `wf-badge ${state.state}`, `${by}${t(`state.${state.state}`)} · ${clock(state.endedAt || state.startedAt)}${who}`));
     }
     const actions = el('div', 'wf-actions');
     if (running) actions.append(button('hub-action wf-stop', `■ ${t('stop')}`, () => ext.invoke('cancel', cwd, wf.id)));
@@ -248,6 +278,12 @@ MiniOffice.extension((ext) => {
     }
     head.append(title, actions);
     node.append(head);
+    if (wf.schedule) {
+      const at = nextRuns.get(cwd)?.[wf.id];
+      const line = el('div', 'wf-schedule', `⏰ ${scheduleText(wf.schedule)}`);
+      if (at) line.append(el('span', 'wf-schedule-next', t('schedule.next', { when: whenText(at) })));
+      node.append(line);
+    }
     // How the last run ended, in one line under the name.
     if (state && state.state !== 'running') {
       const result = outcome(state);
@@ -296,6 +332,15 @@ MiniOffice.extension((ext) => {
       name: wf?.name || '',
       agent: wf?.agent || CURRENT,
       steps: wf ? wf.steps.map((s) => ({ ...s })) : [{ type: 'shell', command: '' }],
+      // The schedule form keeps every field, so switching kinds doesnt lose what was typed.
+      schedule: {
+        kind: 'off',
+        time: '09:00',
+        every: 30,
+        unit: 'minutes',
+        days: [1, 2, 3, 4, 5],
+        ...(wf?.schedule || {}),
+      },
     };
     paintEditor();
   }
@@ -333,7 +378,8 @@ MiniOffice.extension((ext) => {
     paintRunAsAvatar();
     runAs.addEventListener('change', () => {
       ed.agent = runAs.value;
-      paintRunAsAvatar();
+      if (ed.schedule.kind !== 'off') paintEditor(); // the schedule warning depends on it
+      else paintRunAsAvatar();
     });
     box.append(el('label', 'wf-label', t('agent.label')), runAsRow, el('p', 'hint', t('agent.hint')));
 
@@ -402,6 +448,7 @@ MiniOffice.extension((ext) => {
       }),
     );
     box.append(adds, el('p', 'hint', t('outputHint')));
+    box.append(el('label', 'wf-label', t('schedule.label')), scheduleForm(ed));
 
     const flash = el('p', 'hub-flash error');
     const foot = el('div', 'wf-row wf-foot');
@@ -413,8 +460,17 @@ MiniOffice.extension((ext) => {
           flash.textContent = t('error.noSteps');
           return;
         }
+        const schedule = formSchedule(ed.schedule);
+        if (schedule?.error) {
+          flash.textContent = t(schedule.error);
+          return;
+        }
+        if (schedule && needsCurrent(ed.agent, filled)) {
+          flash.textContent = t('error.scheduleCurrent');
+          return;
+        }
         const others = workflows.get(ed.cwd) || [];
-        const mine = { id: ed.id || undefined, name: ed.name.trim(), agent: ed.agent, steps: filled };
+        const mine = { id: ed.id || undefined, name: ed.name.trim(), agent: ed.agent, steps: filled, ...(schedule ? { schedule } : {}) };
         await save(ed.cwd, ed.id ? others.map((w) => (w.id === ed.id ? mine : w)) : [...others, mine]);
         closeEditor();
       }),
@@ -422,6 +478,85 @@ MiniOffice.extension((ext) => {
     box.append(flash, foot);
     body.replaceChildren(box);
     if (!ed.name && !ed.id) name.focus();
+  }
+
+  // What the schedule form becomes when saved: null (off), a schedule, or { error }.
+  function formSchedule(sc) {
+    if (sc.kind === 'off') return null;
+    if (sc.kind === 'interval') {
+      const every = Math.floor(Number(sc.every));
+      if (!(every >= 1 && every <= 999)) return { error: 'error.scheduleEvery' };
+      return { kind: 'interval', every, unit: sc.unit, ...(sc.since ? { since: sc.since } : {}) };
+    }
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(sc.time || '')) return { error: 'error.scheduleTime' };
+    if (sc.kind === 'daily') return { kind: 'daily', time: sc.time };
+    if (!sc.days.length) return { error: 'error.scheduleDays' };
+    return { kind: 'weekly', days: [...sc.days].sort(), time: sc.time };
+  }
+
+  // Schedule: off, every day at a time, every N minutes/hours, or some weekdays at a time.
+  function scheduleForm(ed) {
+    const sc = ed.schedule;
+    const wrap = el('div', 'wf-sched');
+    const kind = el('select', 'wf-select');
+    for (const v of ['off', 'daily', 'interval', 'weekly']) {
+      const o = el('option', '', t(`schedule.kind.${v}`));
+      o.value = v;
+      o.selected = sc.kind === v;
+      kind.append(o);
+    }
+    kind.addEventListener('change', () => {
+      sc.kind = kind.value;
+      paintEditor();
+    });
+    const row = el('div', 'wf-row wf-sched-row');
+    row.append(kind);
+    const timeInput = () => {
+      const input = el('input', 'wf-input wf-sched-time');
+      input.type = 'time';
+      input.value = sc.time;
+      input.addEventListener('input', () => (sc.time = input.value));
+      return input;
+    };
+    if (sc.kind === 'daily') row.append(el('span', 'wf-sched-at', t('schedule.at')), timeInput());
+    if (sc.kind === 'interval') {
+      const n = el('input', 'wf-input wf-sched-every');
+      n.type = 'number';
+      n.min = '1';
+      n.max = '999';
+      n.value = String(sc.every);
+      n.addEventListener('input', () => (sc.every = n.value));
+      const unit = el('select', 'wf-select');
+      for (const v of ['minutes', 'hours']) {
+        const o = el('option', '', t(`schedule.unit.${v}`));
+        o.value = v;
+        o.selected = sc.unit === v;
+        unit.append(o);
+      }
+      unit.addEventListener('change', () => (sc.unit = unit.value));
+      row.append(el('span', 'wf-sched-at', t('schedule.each')), n, unit);
+    }
+    wrap.append(row);
+    if (sc.kind === 'weekly') {
+      const days = el('div', 'wf-row wf-sched-days');
+      // Monday first, Sunday last.
+      for (const d of [1, 2, 3, 4, 5, 6, 0]) {
+        const on = sc.days.includes(d);
+        const b = button(`wf-day${on ? ' on' : ''}`, dayName(d), () => {
+          sc.days = on ? sc.days.filter((x) => x !== d) : [...sc.days, d];
+          paintEditor();
+        });
+        b.setAttribute('aria-pressed', String(on));
+        days.append(b);
+      }
+      days.append(el('span', 'wf-sched-at', t('schedule.at')), timeInput());
+      wrap.append(days);
+    }
+    if (sc.kind !== 'off') {
+      wrap.append(el('p', 'hint', t('schedule.hint')));
+      if (needsCurrent(ed.agent, ed.steps)) wrap.append(el('p', 'hint wf-sched-warn', t('error.scheduleCurrent')));
+    }
+    return wrap;
   }
 
   // ---------- Wiring ----------
@@ -496,6 +631,11 @@ MiniOffice.extension((ext) => {
         },
       },
     ];
+  });
+
+  ext.on('next', ({ cwd, next }) => {
+    nextRuns.set(cwd, next || {});
+    if (isShown(cwd) && !editing) ext.view.rerender();
   });
 
   ext.on('state', (state) => {

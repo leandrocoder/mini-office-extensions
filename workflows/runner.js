@@ -3,7 +3,7 @@
 // Each step is a terminal command (runs in the office folder) or a request to one of the
 // office's agents (waits until the agent finishes). A step that fails stops the workflow.
 //
-// storage 'workflows' = { [cwd]: [{ id, name, agent, steps: [
+// storage 'workflows' = { [cwd]: [{ id, name, agent, schedule?, steps: [
 //   { type: 'shell', command }
 //   { type: 'claude', agentId, prompt }   {{output}} in the prompt becomes the previous step's output
 // ] }] }
@@ -11,10 +11,13 @@
 // agent: who runs the workflow. CURRENT ('@current') is the agent it was started from (the
 // agent page, or the open conversation); otherwise an agent id of the office.
 // A step's agentId is WORKFLOW ('@workflow', that same agent) or a specific agent id.
+// schedule: when it runs by itself (see schedule.js). Nobody starts a scheduled run, so a
+// workflow that needs the current agent can't have one.
 //
 // No app objects here, so it can be tested. main.js gives the runner the functions that
 // actually run a command or talk to an agent (ctx.shell.run and ctx.agents.ask).
 const crypto = require('crypto');
+const { cleanSchedule } = require('./schedule');
 
 const MAX_WORKFLOWS = 50;
 const MAX_STEPS = 30;
@@ -47,7 +50,8 @@ function cleanStep(raw, agentIds) {
 
 // Normalizes what came from the form. Steps without content or with an agent that is not in
 // the office are dropped; a workflow left without steps is dropped too.
-function cleanWorkflows(raw, agentIds = []) {
+// previous: the saved list, so an interval schedule that didn't change keeps its grid.
+function cleanWorkflows(raw, agentIds = [], previous = [], now = Date.now()) {
   if (!Array.isArray(raw)) return [];
   const seen = new Set();
   const out = [];
@@ -62,7 +66,11 @@ function cleanWorkflows(raw, agentIds = []) {
     if (seen.has(id)) id = newId();
     seen.add(id);
     const agent = agentIds.includes(wf.agent) ? wf.agent : CURRENT;
-    out.push({ id, name: text(wf.name, NAME_MAX) || `Workflow ${out.length + 1}`, agent, steps });
+    const clean = { id, name: text(wf.name, NAME_MAX) || `Workflow ${out.length + 1}`, agent, steps };
+    const before = (Array.isArray(previous) ? previous : []).find((w) => w?.id === id);
+    const schedule = cleanSchedule(wf.schedule, before?.schedule, now);
+    if (schedule && !workflowAgents(clean).includes(CURRENT)) clean.schedule = schedule;
+    out.push(clean);
   }
   return out;
 }
@@ -103,7 +111,8 @@ function createRunner({ runShell, askAgent, onChange = () => {} }) {
     onChange(publicState(state));
   }
 
-  async function run(cwd, wf) {
+  // by: 'schedule' when the schedule started it (the screen says so).
+  async function run(cwd, wf, { by } = {}) {
     const k = key(cwd, wf.id);
     if (runs.get(k)?.state === 'running') return { error: 'running' };
     const controller = new AbortController();
@@ -113,6 +122,7 @@ function createRunner({ runShell, askAgent, onChange = () => {} }) {
       id: wf.id,
       name: wf.name,
       runAs: wf.runAs || null,
+      ...(by ? { by } : {}),
       state: 'running',
       current: 0,
       startedAt: Date.now(),
