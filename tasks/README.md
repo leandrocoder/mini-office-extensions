@@ -80,9 +80,19 @@ office.
 - The office panel: open tasks, done today, a board summary and the points in Employee of the month.
 - The palette (⌘P): **Board: office**.
 - The search in the top bar finds cards.
-- The phone (side menu, **Tasks**): the board by person and status, each card with its progress, and new or
-  edited cards. In an agent's chat on the phone, the cards that agent is working on show as
-  shortcuts above the message box.
+- The phone (side menu, **Tasks**), built like the Trello and Jira apps:
+  - a row of avatars on top filters the board: everyone, the Backlog, you, or one agent, each with
+    how many open cards they have;
+  - the statuses (To do, In progress, Ready to review, Done) are lanes side by side: swipe between
+    them or tap the tabs with the counts;
+  - a card shows a status stripe, who has it, what the agent is doing, and how long ago it moved;
+  - **⋯** or a long press on a card opens a sheet to change its status, give it to someone, start it,
+    or delete it;
+  - **+ Add a card** at the end of a lane adds a card right there (Enter adds and keeps the box open);
+  - a card's screen has its status and its assignee as buttons on top, then its progress and details.
+
+  In an agent's chat on the phone, the cards that agent is working on show as shortcuts above the
+  message box.
 
 Turning this extension off takes all of this out of the app. The data stays in
 `data/extension-data/tasks/` and is back when you turn it on.

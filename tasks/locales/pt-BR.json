@@ -188,5 +188,13 @@
   "history.added": "{who} adicionou em {place}",
   "history.moved": "{who} moveu: {from} → {to}",
   "history.deletedBy": "Excluída por {who}",
-  "history.restored": "{who} restaurou em {place}"
+  "history.restored": "{who} restaurou em {place}",
+  "phone.all": "Todos",
+  "phone.addCard": "Adicionar cartão",
+  "phone.add": "Adicionar",
+  "phone.more": "Mais",
+  "phone.open": "Abrir cartão",
+  "phone.nobody": "Ninguém",
+  "phone.emptyLane": "Nenhum cartão aqui.",
+  "phone.emptyReview": "Nada para revisar."
 }

@@ -1,41 +1,5 @@
 /* The board on the phone (phone.js). Cards, buttons and forms use the app's own classes. */
 
-.tasks-chips {
-  display: flex;
-  gap: 6px;
-  overflow-x: auto;
-  margin: 8px -16px 4px;
-  padding: 0 16px 6px;
-  scrollbar-width: none;
-}
-
-.tasks-chips::-webkit-scrollbar {
-  display: none;
-}
-
-.tasks-chip {
-  flex: none;
-  display: flex;
-  gap: 6px;
-  align-items: center;
-  padding: 7px 12px;
-  border-radius: 999px;
-  font-size: 13px;
-  font-weight: 600;
-  background: var(--panel);
-  color: var(--muted);
-}
-
-.tasks-chip.on {
-  background: var(--text);
-  border-color: var(--text);
-  color: var(--bg);
-}
-
-.tasks-count {
-  opacity: 0.7;
-}
-
 .tasks-who {
   color: var(--text);
 }
@@ -52,10 +16,6 @@
   color: var(--ok);
 }
 
-.card.urgent {
-  border-color: var(--accent);
-}
-
 .card-activity {
   overflow: hidden;
   white-space: nowrap;
@@ -69,10 +29,6 @@
 
 .card-meta .run.stopped {
   color: var(--danger);
-}
-
-.tasks-col.done .card {
-  opacity: 0.7;
 }
 
 .tasks-card-title {
@@ -183,16 +139,495 @@
   }
 }
 
-/* A person's cards, one group per status. */
-.tasks-stage {
-  margin: 4px 2px 6px;
+/* ---------- Board ---------- */
+
+/* Status colors, the same in the stripe, the tabs and the status button. */
+.tasks-tile,
+.tasks-tab,
+.tasks-status,
+.tasks-lozenge {
+  --stage: var(--muted);
+}
+:is(.tasks-tile, .tasks-tab, .tasks-status, .tasks-lozenge).backlog { --stage: var(--muted); }
+:is(.tasks-tile, .tasks-tab, .tasks-status, .tasks-lozenge).todo { --stage: #8b93a1; }
+:is(.tasks-tile, .tasks-tab, .tasks-status, .tasks-lozenge).in_progress { --stage: #4c8dff; }
+:is(.tasks-tile, .tasks-tab, .tasks-status, .tasks-lozenge).review { --stage: var(--ok, #4fbf7a); }
+:is(.tasks-tile, .tasks-tab, .tasks-status, .tasks-lozenge).done { --stage: var(--ok, #4fbf7a); }
+
+/* People filter: avatars in a row that scrolls. */
+.tasks-people {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  margin: 8px -16px 0;
+  padding: 2px 16px 10px;
+  scrollbar-width: none;
+}
+
+.tasks-people::-webkit-scrollbar,
+.tasks-tabs::-webkit-scrollbar,
+.tasks-lanes::-webkit-scrollbar {
+  display: none;
+}
+
+.tasks-person {
+  flex: none;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 62px;
+  padding: 6px 2px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: none;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.tasks-person.on {
+  background: var(--panel);
+  border-color: var(--border);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.tasks-person.on .tasks-face {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+.tasks-person-name {
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.tasks-person-count {
+  position: absolute;
+  top: 0;
+  right: 6px;
+  min-width: 18px;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 16px;
+}
+
+.tasks-face {
+  flex: none;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  overflow: hidden;
+  background: var(--active);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.tasks-face img {
+  width: 100%;
+  image-rendering: pixelated;
+}
+
+.tasks-face.small {
+  width: 22px;
+  height: 22px;
+  font-size: 11px;
+}
+
+.tasks-face.letter {
+  color: var(--text);
+  font-weight: 700;
+}
+
+/* Lane tabs (Jira's columns) that follow the swipe. */
+.tasks-tabs {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  margin: 0 -16px;
+  padding: 6px 16px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+  scrollbar-width: none;
+}
+
+.tasks-tab {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border: none;
+  border-radius: 8px;
+  background: none;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.tasks-tab::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--stage);
+}
+
+.tasks-tab.on {
+  background: var(--panel);
+  color: var(--text);
+}
+
+.tasks-tab-count {
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--active);
+  font-size: 11px;
+  line-height: 18px;
+  text-align: center;
+}
+
+/* Lanes side by side, one per screen with a peek of the next (Trello's lists). */
+.tasks-lanes {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  overscroll-behavior-x: contain;
+  margin: 0 -16px;
+  padding: 10px 16px 24px;
+  scroll-padding: 0 16px;
+  scrollbar-width: none;
+}
+
+.tasks-lane {
+  flex: 0 0 86%;
+  scroll-snap-align: start;
+  min-width: 0;
+}
+
+.tasks-lane:only-child {
+  flex-basis: 100%;
+}
+
+.tasks-lane-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px;
+  border-radius: 14px;
+  background: var(--panel);
+  min-height: 120px;
+}
+
+.tasks-lane-empty {
+  margin: 18px 0;
+  text-align: center;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.tasks-lane-more {
+  margin: 4px 0 0;
+  text-align: center;
   font-size: 12px;
+}
+
+/* A card: status stripe on the left, title, badges at the bottom. */
+.tasks-tile {
+  position: relative;
+  padding: 10px 10px 8px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.tasks-tile::before {
+  content: '';
+  position: absolute;
+  left: 4px;
+  top: 8px;
+  bottom: 8px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--stage);
+}
+
+.tasks-tile:active {
+  transform: scale(0.985);
+}
+
+.tasks-tile.urgent {
+  border-color: var(--accent);
+}
+
+.tasks-tile.done .tasks-tile-title {
+  color: var(--muted);
+}
+
+.tasks-tile.starting {
+  opacity: 0.7;
+}
+
+.tasks-tile-title {
+  font-size: 15px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.tasks-tile-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--muted);
+  min-height: 22px;
+}
+
+.tasks-tile-meta .run {
+  font-weight: 600;
+}
+
+.tasks-tile-meta .run.waiting { color: var(--accent); }
+.tasks-tile-meta .run.running { color: var(--text); }
+.tasks-tile-meta .run.stopped,
+.tasks-tile-meta .run.failed { color: var(--danger); }
+
+.tasks-badge {
+  font-weight: 700;
+}
+
+.tasks-tile-time {
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+.tasks-more {
+  margin: -6px -6px -6px 0;
+  padding: 4px 8px;
+  border: none;
+  background: none;
+  color: var(--muted);
+  font-size: 18px;
+  line-height: 1;
+}
+
+.tasks-tile-activity {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.tasks-tile-start {
+  margin-top: 8px;
+}
+
+/* Quick add at the end of a lane. */
+.tasks-add {
+  padding: 10px;
+  border: none;
+  border-radius: 10px;
+  background: none;
+  color: var(--muted);
+  font-size: 14px;
+  text-align: left;
+}
+
+.tasks-add-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tasks-add-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px;
+  border: 1px solid var(--accent);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 15px;
+  resize: none;
+}
+
+.tasks-add-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* ---------- Card screen: status and assignee buttons ---------- */
+
+.tasks-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.tasks-status,
+.tasks-assignee {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.tasks-status {
+  border: 1px solid var(--stage);
+  background: color-mix(in srgb, var(--stage) 18%, transparent);
+  color: var(--text);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.tasks-assignee {
+  border: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--text);
+}
+
+.tasks-caret {
+  opacity: 0.6;
+  font-size: 11px;
+}
+
+/* ---------- Sheet from the bottom ---------- */
+
+.tasks-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: flex-end;
+  background: rgba(0, 0, 0, 0);
+  transition: background 0.2s;
+}
+
+.tasks-sheet-backdrop.open {
+  background: rgba(0, 0, 0, 0.45);
+}
+
+.tasks-sheet {
+  width: 100%;
+  max-height: 80vh;
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: 6px 12px calc(12px + env(safe-area-inset-bottom));
+  border-radius: 18px 18px 0 0;
+  background: var(--panel);
+  transform: translateY(100%);
+  transition: transform 0.22s ease-out;
+}
+
+.tasks-sheet-backdrop.open .tasks-sheet {
+  transform: none;
+}
+
+.tasks-sheet-grip {
+  width: 36px;
+  height: 4px;
+  margin: 4px auto 8px;
+  border-radius: 2px;
+  background: var(--border);
+}
+
+.tasks-sheet-title {
+  padding: 4px 6px 8px;
+  font-weight: 600;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.tasks-sheet-head {
+  padding: 12px 6px 4px;
+  font-size: 11px;
   font-weight: 600;
   color: var(--muted);
   text-transform: uppercase;
   letter-spacing: 0.04em;
 }
 
-.tasks-col.stage-review .tasks-stage {
-  color: var(--ok, #4fbf7a);
+.tasks-sheet-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 46px;
+  padding: 8px 6px;
+  border: none;
+  border-radius: 10px;
+  background: none;
+  color: var(--text);
+  font-size: 15px;
+  text-align: left;
+}
+
+.tasks-sheet-item:active,
+.tasks-sheet-item.on {
+  background: var(--active);
+}
+
+.tasks-sheet-item.danger {
+  color: var(--danger);
+}
+
+.tasks-sheet-label {
+  flex: 1;
+}
+
+.tasks-sheet-hint {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.tasks-sheet-check {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.tasks-sheet-icon,
+.tasks-lozenge {
+  flex: none;
+  width: 22px;
+  text-align: center;
+}
+
+.tasks-lozenge {
+  color: var(--stage);
+  font-weight: 700;
+}
+
+.tasks-sheet-cancel {
+  width: 100%;
+  margin-top: 8px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 600;
 }

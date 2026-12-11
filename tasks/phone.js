@@ -53,69 +53,297 @@
     if (button) button.disabled = false;
   }
 
+  // ---------- Pieces ----------
+
+  // Who a column is: { id, name, appearance } for the Backlog, you and each agent.
+  function person(ext, board, id) {
+    if (id === 'me') return { id, name: ext.me().name || columnLabel(ext, board, id), appearance: ext.me().appearance || null };
+    if (id === 'todo') return { id, name: columnLabel(ext, board, id), appearance: null, backlog: true };
+    const agent = ext.agent(id);
+    return { id, name: agent?.name || columnLabel(ext, board, id), appearance: agent?.appearance || null };
+  }
+
+  // A small face; the Backlog and people without a look get a letter.
+  function face(ext, who, cls = 'tasks-face') {
+    if (who.appearance) {
+      const box = ext.avatar(who.appearance);
+      box.className = cls;
+      return box;
+    }
+    return ext.el('span', { class: `${cls} letter`, text: who.backlog ? '☰' : (who.name || '?').slice(0, 1).toUpperCase() });
+  }
+
+  // A sheet from the bottom of the screen with a list of choices (like Trello's and Jira's
+  // action menus). items: [{ label, hint?, icon?, on?, danger?, run }] or a heading { title }.
+  let openSheet = null;
+  function sheet(ext, title, items) {
+    const { el } = ext;
+    closeSheet();
+    const close = () => closeSheet();
+    const panel = el(
+      'div',
+      { class: 'tasks-sheet', role: 'dialog', 'aria-label': title },
+      el('div', { class: 'tasks-sheet-grip' }),
+      title ? el('div', { class: 'tasks-sheet-title', text: title }) : null,
+      items.map((item) =>
+        item.title
+          ? el('div', { class: 'tasks-sheet-head', text: item.title })
+          : el(
+              'button',
+              {
+                type: 'button',
+                class: `tasks-sheet-item${item.on ? ' on' : ''}${item.danger ? ' danger' : ''}`,
+                disabled: item.disabled || undefined,
+                onclick: () => {
+                  close();
+                  item.run();
+                },
+              },
+              item.icon || null,
+              el('span', { class: 'tasks-sheet-label', text: item.label }),
+              item.hint ? el('span', { class: 'tasks-sheet-hint', text: item.hint }) : null,
+              item.on ? el('span', { class: 'tasks-sheet-check', text: '✓' }) : null,
+            ),
+      ),
+      el('button', { type: 'button', class: 'tasks-sheet-cancel', onclick: close, text: ext.t('phone.cancel') }),
+    );
+    const backdrop = el('div', { class: 'tasks-sheet-backdrop', onclick: (ev) => ev.target === backdrop && close() }, panel);
+    document.body.append(backdrop);
+    requestAnimationFrame(() => backdrop.classList.add('open'));
+    openSheet = backdrop;
+  }
+  function closeSheet() {
+    openSheet?.remove();
+    openSheet = null;
+  }
+
+  const LANES = ['todo', 'in_progress', 'review', 'done'];
+  const STAGE_ICON = { backlog: '☰', todo: '○', in_progress: '◐', review: '◉', done: '✓' };
+
+  async function move(ext, board, card, column, stage) {
+    const res = await safe(ext, () => ext.call('moveCard', board.cwd, card.id, column, stage));
+    const name = column === 'done' ? ext.t('phone.col.done') : stage && column === card.column ? ext.t(`phone.stage.${stage}`) : columnLabel(ext, board, column);
+    return ok(ext, res, ext.t('phone.cardMoved', { name }));
+  }
+
+  // The row a Done card goes back to: whoever finished it, else you.
+  const ownerOf = (board, card) => (card.column !== 'done' ? card.column : board.columns.some((c) => c.id === card.doneBy) ? card.doneBy : 'me');
+
+  // Status choices (Jira's transitions): the statuses of the card's row, and Done.
+  function statusItems(ext, board, card) {
+    const owner = ownerOf(board, card);
+    const items = [];
+    if (owner === 'todo') items.push({ icon: ext.el('span', { class: 'tasks-lozenge backlog', text: STAGE_ICON.backlog }), label: ext.t('phone.col.todo'), on: card.column === 'todo', run: () => {} });
+    else
+      for (const stage of STAGES)
+        items.push({
+          icon: ext.el('span', { class: `tasks-lozenge ${stage}`, text: STAGE_ICON[stage] }),
+          label: ext.t(`phone.stage.${stage}`),
+          on: card.column !== 'done' && stageOf(card) === stage,
+          run: () => (card.column !== 'done' && stageOf(card) === stage ? null : move(ext, board, card, owner, stage)),
+        });
+    items.push({
+      icon: ext.el('span', { class: 'tasks-lozenge done', text: STAGE_ICON.done }),
+      label: ext.t('phone.col.done'),
+      on: card.column === 'done',
+      run: () => (card.column === 'done' ? null : move(ext, board, card, 'done')),
+    });
+    return items;
+  }
+
+  // People choices: the Backlog, you and each agent.
+  function assignItems(ext, board, card) {
+    return board.columns
+      .filter((c) => c.id !== 'done')
+      .map((c) => {
+        const who = person(ext, board, c.id);
+        return { icon: face(ext, who), label: who.name, on: card.column === c.id, run: () => (card.column === c.id ? null : move(ext, board, card, c.id)) };
+      });
+  }
+
+  // Everything you can do with a card, from its ⋯ button or a long press.
+  function cardSheet(ext, board, card) {
+    const items = [{ title: ext.t('phone.status') }, ...statusItems(ext, board, card), { title: ext.t('phone.assignedTo') }, ...assignItems(ext, board, card), { title: ext.t('phone.more') }];
+    if (canStart(card)) items.push({ label: card.recurring ? ext.t('phone.runNow') : ext.t('phone.start'), icon: ext.el('span', { class: 'tasks-sheet-icon', text: '▶' }), run: () => startCard(ext, board, card) });
+    items.push({ label: ext.t('phone.open'), icon: ext.el('span', { class: 'tasks-sheet-icon', text: '↗' }), run: () => ext.go('card', { id: card.id }) });
+    if (card.deletable)
+      items.push({
+        label: ext.t('phone.delete'),
+        danger: true,
+        icon: ext.el('span', { class: 'tasks-sheet-icon', text: '🗑' }),
+        run: async () => {
+          if (ext.confirm(ext.t('phone.deleteConfirm', { title: card.title }))) ok(ext, await safe(ext, () => ext.call('deleteCard', board.cwd, card.id)), ext.t('phone.deleted'));
+        },
+      });
+    sheet(ext, card.title, items);
+  }
+
   // ---------- The board ----------
+
+  // What you looked at last in each office: { who, lane }. Kept while the page is open, so
+  // coming back from a card shows the same place.
+  const remembered = new Map();
 
   async function renderBoard(ext) {
     const { el, fill, root } = ext;
     ext.setTitle(ext.t('title'));
-    ext.action({ label: ext.t('phone.newTask'), onclick: () => ext.go('form') });
     let board = null;
-    let column = ext.params.column || null;
+    const view = remembered.get(ext.office) || { who: ext.params.column || null, lane: null };
+    remembered.set(ext.office, view);
+    let adding = null; // the text typed in the quick add box, while it is open
+    ext.action({ label: ext.t('phone.newTask'), onclick: () => ext.go('form', view.who && view.who !== 'all' ? { column: view.who } : {}) });
+    ext.onLeave(closeSheet);
+
+    // Cards of a person (or everyone) in one lane.
+    const laneCards = (who, lane) => {
+      if (who === 'todo') return board.cards.filter((c) => c.column === 'todo');
+      if (lane === 'done') {
+        const done = board.cards.filter((c) => c.column === 'done' && (who === 'all' || c.doneBy === who));
+        return done.slice(-DONE_SHOWN).reverse();
+      }
+      return board.cards.filter((c) => c.column !== 'done' && c.column !== 'todo' && (who === 'all' || c.column === who) && stageOf(c) === lane);
+    };
+    const openCount = (who) => board.cards.filter((c) => c.column !== 'done' && (who === 'all' ? c.column !== 'todo' : c.column === who)).length;
 
     const paint = () => {
       if (!ext.live()) return;
-      if (!board || !board.cards.length) return fill(root, ext.empty(ext.t('phone.noCards')));
-      const counts = Object.fromEntries(board.columns.map((c) => [c.id, board.cards.filter((x) => x.column === c.id).length]));
-      // First open: the column that needs you (waiting, review), else the first with cards.
-      if (!column || !counts[column]) {
-        const hot = board.cards.find((c) => c.run === 'waiting' || c.run === 'review') || board.cards.find((c) => c.column !== 'done');
-        column = hot?.column || board.columns.find((c) => counts[c.id])?.id || 'todo';
+      if (!board) return fill(root, ext.empty(ext.t('phone.noCards')));
+      const people = board.columns.filter((c) => c.id !== 'done' && c.id !== 'todo').map((c) => c.id);
+      // First open: the person who needs you (waiting, ready to review), else everyone.
+      if (!view.who || (view.who !== 'all' && view.who !== 'todo' && !people.includes(view.who))) {
+        const hot = board.cards.find((c) => c.run === 'waiting') || board.cards.find((c) => c.column !== 'done' && c.column !== 'todo' && stageOf(c) === 'review');
+        view.who = hot ? 'all' : openCount('all') || !board.cards.some((c) => c.column === 'todo') ? 'all' : 'todo';
       }
-      const chips = el(
+      const lanes = view.who === 'todo' ? ['backlog'] : LANES;
+      if (!lanes.includes(view.lane)) {
+        const first = lanes.find((l) => l === 'backlog' || (l !== 'done' && laneCards(view.who, l).length));
+        view.lane = first || lanes[0];
+      }
+
+      // People filter (Jira's assignee avatars): everyone, the Backlog, you, each agent.
+      const chip = (id, who, count) =>
+        el(
+          'button',
+          {
+            type: 'button',
+            class: `tasks-person${view.who === id ? ' on' : ''}`,
+            'aria-pressed': String(view.who === id),
+            onclick: () => {
+              if (view.who === id) return;
+              view.who = id;
+              view.lane = null;
+              adding = null;
+              paint();
+            },
+          },
+          who ? face(ext, who) : el('span', { class: 'tasks-face letter all', text: '◎' }),
+          el('span', { class: 'tasks-person-name', text: who ? who.name : ext.t('phone.all') }),
+          count ? el('span', { class: 'tasks-person-count', text: String(count) }) : null,
+        );
+      const filter = el(
         'div',
-        { class: 'tasks-chips', role: 'tablist' },
-        board.columns
-          .filter((c) => counts[c.id] || c.id === column)
-          .map((c) =>
-            el(
-              'button',
-              {
-                type: 'button',
-                role: 'tab',
-                'aria-selected': String(c.id === column),
-                class: `tasks-chip${c.id === column ? ' on' : ''}`,
-                onclick: () => {
-                  column = c.id;
-                  ext.replace('', { column });
-                },
-              },
-              el('span', { text: columnLabel(ext, board, c.id) }),
-              el('span', { class: 'tasks-count', text: String(counts[c.id] || 0) }),
-            ),
-          ),
+        { class: 'tasks-people' },
+        chip('all', null, openCount('all')),
+        chip('todo', person(ext, board, 'todo'), openCount('todo')),
+        people.map((id) => chip(id, person(ext, board, id), openCount(id))),
       );
-      let cards = board.cards.filter((c) => c.column === column);
-      const total = cards.length;
-      if (column === 'done') cards = cards.slice(-DONE_SHOWN).reverse();
-      // A person's cards: one group per status, Ready to review first (it needs you).
-      const person = isAgentColumn(column) || column === 'me';
-      const groups = person
-        ? ['review', 'in_progress', 'todo']
-            .map((stage) => [stage, cards.filter((c) => stageOf(c) === stage)])
-            .filter(([, list]) => list.length)
-            .map(([stage, list]) =>
-              el('section', { class: `group tasks-col stage-${stage}` }, el('h2', { class: 'tasks-stage', text: `${ext.t(`phone.stage.${stage}`)} · ${list.length}` }), list.map((card) => cardRow(ext, board, card))),
-            )
-        : [
-            el(
-              'section',
-              { class: `group tasks-col${column === 'done' ? ' done' : ''}` },
-              cards.map((card) => cardRow(ext, board, card)),
-              column === 'done' && total > cards.length ? el('p', { class: 'muted', text: ext.t('phone.doneShown', { n: cards.length, total }) }) : null,
-            ),
-          ];
-      fill(root, chips, ...groups);
+
+      // Lanes side by side, one screen each with a peek of the next (Trello's lists), and tabs
+      // above them with the counts (Jira's columns). Swipe or tap a tab.
+      const tabs = el('div', { class: 'tasks-tabs', role: 'tablist' });
+      const track = el('div', { class: 'tasks-lanes' });
+      const laneEls = [];
+      lanes.forEach((lane, i) => {
+        const list = laneCards(view.who, lane);
+        const total = lane === 'done' ? board.cards.filter((c) => c.column === 'done' && (view.who === 'all' || c.doneBy === view.who)).length : list.length;
+        const name = lane === 'backlog' ? ext.t('phone.col.todo') : lane === 'done' ? ext.t('phone.col.done') : ext.t(`phone.stage.${lane}`);
+        tabs.append(
+          el(
+            'button',
+            { type: 'button', role: 'tab', class: `tasks-tab ${lane}${lane === view.lane ? ' on' : ''}`, 'aria-selected': String(lane === view.lane), onclick: () => scrollTo(i, true) },
+            el('span', { text: name }),
+            el('span', { class: 'tasks-tab-count', text: String(total) }),
+          ),
+        );
+        const body = el('div', { class: 'tasks-lane-body' });
+        if (!list.length) body.append(el('p', { class: 'tasks-lane-empty', text: ext.t(lane === 'review' ? 'phone.emptyReview' : 'phone.emptyLane') }));
+        for (const card of list) body.append(cardTile(ext, board, card, view.who === 'all'));
+        if (lane === 'done' && total > list.length) body.append(el('p', { class: 'muted tasks-lane-more', text: ext.t('phone.doneShown', { n: list.length, total }) }));
+        // Quick add at the end of the list (Trello's "+ Add a card"): a card in this lane of
+        // this person. Everyone has no row to add to, so it uses the New task button.
+        if (view.who !== 'all' && lane !== 'done') body.append(quickAdd(lane));
+        const node = el('section', { class: `tasks-lane ${lane}`, 'data-lane': lane }, body);
+        laneEls.push(node);
+        track.append(node);
+      });
+      const scrollTo = (i, smooth) => {
+        const node = laneEls[i];
+        if (node) track.scrollTo({ left: node.offsetLeft - track.offsetLeft, behavior: smooth ? 'smooth' : 'auto' });
+      };
+      // The tab follows the swipe.
+      let ticking = false;
+      track.addEventListener('scroll', () => {
+        if (ticking) return;
+        ticking = true;
+        requestAnimationFrame(() => {
+          ticking = false;
+          const mid = track.scrollLeft + track.clientWidth / 2;
+          const i = Math.max(0, laneEls.findIndex((n) => n.offsetLeft - track.offsetLeft + n.offsetWidth > mid));
+          if (lanes[i] === view.lane) return;
+          view.lane = lanes[i];
+          [...tabs.children].forEach((t, j) => {
+            t.classList.toggle('on', j === i);
+            t.setAttribute('aria-selected', String(j === i));
+          });
+          tabs.children[i]?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        });
+      });
+
+      const keepFocus = root.contains(document.activeElement) && document.activeElement.classList.contains('tasks-add-input');
+      fill(root, filter, lanes.length > 1 ? tabs : null, track);
+      filter.querySelector('.on')?.scrollIntoView({ block: 'nearest', inline: 'center' });
+      scrollTo(lanes.indexOf(view.lane), false);
+      if (keepFocus) root.querySelector('.tasks-add-input')?.focus();
     };
+
+    // "+ Add a card" that opens into a box in place. Enter adds and keeps it open for the next.
+    function quickAdd(lane) {
+      if (adding?.lane !== lane)
+        return el('button', { type: 'button', class: 'tasks-add', onclick: () => ((adding = { lane, text: '' }), paint()), text: `+ ${ext.t('phone.addCard')}` });
+      const input = el('textarea', { class: 'tasks-add-input', rows: 2, maxlength: 300, placeholder: ext.t('phone.titlePlaceholder') });
+      input.value = adding.text;
+      input.addEventListener('input', () => (adding.text = input.value));
+      const add = async () => {
+        const title = input.value.trim();
+        if (!title) return input.focus();
+        input.disabled = true;
+        const column = view.who;
+        const res = await safe(ext, () => ext.call('addCard', ext.office, { title, column, stage: lane === 'backlog' ? undefined : lane }, knownOffice(ext)));
+        input.disabled = false;
+        if (res?.thrown || !ok(ext, res)) return;
+        adding = { lane, text: '' };
+        await load();
+        root.querySelector('.tasks-add-input')?.focus();
+      };
+      input.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter' && !ev.shiftKey) {
+          ev.preventDefault();
+          add();
+        }
+      });
+      setTimeout(() => input.isConnected && document.activeElement !== input && input.focus(), 0);
+      return el(
+        'div',
+        { class: 'tasks-add-box' },
+        input,
+        el(
+          'div',
+          { class: 'tasks-add-actions' },
+          el('button', { type: 'button', class: 'primary small', onclick: add, text: ext.t('phone.add') }),
+          el('button', { type: 'button', class: 'link', onclick: () => ((adding = null), paint()), text: '✕' }),
+        ),
+      );
+    }
 
     const load = async () => {
       try {
@@ -124,6 +352,8 @@
         if (ext.live()) fill(root, ext.empty(ext.errorText(err)));
         return;
       }
+      // Typing a new card: the board updates under it without closing the box.
+      if (adding && root.contains(document.activeElement) && document.activeElement.classList.contains('tasks-add-input')) adding.text = document.activeElement.value;
       paint();
     };
     fill(root, ext.spinner());
@@ -133,33 +363,75 @@
     await load();
   }
 
-  function cardRow(ext, board, card) {
+  // A card on the board: status stripe, title, and badges at the bottom (who has it, what the
+  // agent is doing, repeats, has details, how long ago). Tap opens it; ⋯ or a long press opens
+  // its actions.
+  function cardTile(ext, board, card, showWho) {
     const { el } = ext;
     const agent = isAgentColumn(card.column) ? ext.agent(card.column) : null;
     const busy = card.run === 'running' || card.run === 'waiting';
-    return el(
+    const stage = card.column === 'done' ? 'done' : card.column === 'todo' ? 'backlog' : stageOf(card);
+    let pressed = null;
+    let longPress = false;
+    const node = el(
       'div',
-      { class: `card${card.run === 'waiting' ? ' urgent' : ''}`, role: 'button', tabindex: 0, onclick: () => ext.go('card', { id: card.id }) },
-      el('div', { class: 'card-title', text: cardTitle(card) }),
+      {
+        class: `tasks-tile ${stage}${card.run === 'waiting' ? ' urgent' : ''}${card.starting ? ' starting' : ''}`,
+        role: 'button',
+        tabindex: 0,
+        onclick: () => {
+          if (longPress) return (longPress = false);
+          ext.go('card', { id: card.id });
+        },
+        oncontextmenu: (ev) => {
+          ev.preventDefault();
+          cardSheet(ext, board, card);
+        },
+      },
+      el('div', { class: 'tasks-tile-title', text: cardTitle(card) }),
       el(
         'div',
-        { class: 'card-meta' },
-        agent ? el('span', { class: 'tasks-who', text: agent.name }) : null,
+        { class: 'tasks-tile-meta' },
+        showWho && card.column !== 'done' ? face(ext, person(ext, board, card.column), 'tasks-face small') : null,
+        card.column === 'done' && card.doneBy && card.doneBy !== 'you' && board.columns.some((c) => c.id === card.doneBy) ? face(ext, person(ext, board, card.doneBy), 'tasks-face small') : null,
         runBadge(ext, card),
-        agent?.activity && busy ? el('span', { class: 'card-activity', text: `${agent.activity.emoji} ${agent.activity.text}` }) : null,
-        canStart(card)
-          ? el('button', {
-              type: 'button',
-              class: 'primary small',
-              onclick: (ev) => {
-                ev.stopPropagation();
-                startCard(ext, board, card, ev.currentTarget);
-              },
-              text: card.recurring ? ext.t('phone.runNow') : ext.t('phone.start'),
-            })
-          : null,
+        card.hasDetails ? el('span', { class: 'tasks-badge', title: ext.t('phone.details'), text: '≡' }) : null,
+        el('span', { class: 'tasks-tile-time', text: ext.timeAgo(card.doneAt || card.activeAt || card.runAt || card.createdAt) }),
+        el('button', {
+          type: 'button',
+          class: 'tasks-more',
+          'aria-label': ext.t('phone.more'),
+          onclick: (ev) => {
+            ev.stopPropagation();
+            cardSheet(ext, board, card);
+          },
+          text: '⋯',
+        }),
       ),
+      agent?.activity && busy ? el('div', { class: 'card-activity tasks-tile-activity', text: `${agent.activity.emoji} ${agent.activity.text}` }) : null,
+      canStart(card)
+        ? el('button', {
+            type: 'button',
+            class: 'primary small tasks-tile-start',
+            onclick: (ev) => {
+              ev.stopPropagation();
+              startCard(ext, board, card, ev.currentTarget);
+            },
+            text: card.recurring ? ext.t('phone.runNow') : ext.t('phone.start'),
+          })
+        : null,
     );
+    // Long press (Trello opens the card's menu the same way). A move of the finger cancels it.
+    node.addEventListener('touchstart', () => {
+      clearTimeout(pressed);
+      pressed = setTimeout(() => {
+        longPress = true;
+        navigator.vibrate?.(10);
+        cardSheet(ext, board, card);
+      }, 500);
+    }, { passive: true });
+    for (const type of ['touchend', 'touchmove', 'touchcancel']) node.addEventListener(type, () => clearTimeout(pressed), { passive: true });
+    return node;
   }
 
   // ---------- One card ----------
@@ -201,6 +473,7 @@
     const { el, fill, root } = ext;
     const id = ext.params.id;
     ext.setTitle(ext.t('phone.task'));
+    ext.onLeave(closeSheet);
 
     const paint = (board, info) => {
       if (!ext.live()) return;
@@ -209,44 +482,31 @@
         ext.toast(ext.t('phone.cardGone'));
         return ext.back();
       }
-      const assign = el(
-        'select',
-        {
-          disabled: card.starting || undefined,
-          onchange: async () => {
-            const res = await safe(ext, () => ext.call('moveCard', board.cwd, card.id, assign.value));
-            if (!ok(ext, res, ext.t('phone.cardMoved', { name: columnLabel(ext, board, assign.value) }))) assign.value = card.column;
-          },
-        },
-        board.columns.map((c) => new Option(columnLabel(ext, board, c.id), c.id)),
+      // Status and assignee as buttons that open a sheet (Jira's status lozenge and assignee).
+      const stage = card.column === 'done' ? 'done' : card.column === 'todo' ? 'backlog' : stageOf(card);
+      const stageName = stage === 'backlog' ? ext.t('phone.col.todo') : stage === 'done' ? ext.t('phone.col.done') : ext.t(`phone.stage.${stage}`);
+      const owner = person(ext, board, ownerOf(board, card));
+      const pills = el(
+        'div',
+        { class: 'tasks-pills' },
+        el(
+          'button',
+          { type: 'button', class: `tasks-status ${stage}`, disabled: card.starting || undefined, onclick: () => sheet(ext, ext.t('phone.status'), statusItems(ext, board, card)) },
+          el('span', { text: `${STAGE_ICON[stage]} ${stageName}` }),
+          el('span', { class: 'tasks-caret', text: '▾' }),
+        ),
+        el(
+          'button',
+          { type: 'button', class: 'tasks-assignee', disabled: card.starting || undefined, onclick: () => sheet(ext, ext.t('phone.assignedTo'), assignItems(ext, board, card)) },
+          face(ext, owner, 'tasks-face small'),
+          el('span', { text: card.column === 'todo' ? ext.t('phone.nobody') : owner.name }),
+          el('span', { class: 'tasks-caret', text: '▾' }),
+        ),
       );
-      assign.value = card.column;
-      // Status in the person's row.
-      const status = isAgentColumn(card.column) || card.column === 'me'
-        ? el(
-            'select',
-            {
-              disabled: card.starting || undefined,
-              onchange: async () => {
-                const res = await safe(ext, () => ext.call('moveCard', board.cwd, card.id, card.column, status.value));
-                if (!ok(ext, res, ext.t('phone.cardMoved', { name: ext.t(`phone.stage.${status.value}`) }))) status.value = stageOf(card);
-              },
-            },
-            STAGES.map((stage) => new Option(ext.t(`phone.stage.${stage}`), stage)),
-          )
-        : null;
-      if (status) status.value = stageOf(card);
       const actions = [];
       if (canStart(card))
         actions.push(el('button', { type: 'button', class: 'primary', onclick: (ev) => startCard(ext, board, card, ev.currentTarget), text: card.recurring ? ext.t('phone.runNow') : ext.t('phone.start') }));
-      if (card.column !== 'done')
-        actions.push(
-          el('button', {
-            type: 'button',
-            onclick: async () => ok(ext, await safe(ext, () => ext.call('moveCard', board.cwd, card.id, 'done')), ext.t('phone.cardMoved', { name: ext.t('phone.col.done') })),
-            text: ext.t('phone.markDone'),
-          }),
-        );
+      if (card.column !== 'done') actions.push(el('button', { type: 'button', onclick: () => move(ext, board, card, 'done'), text: ext.t('phone.markDone') }));
       if (!card.readOnly) actions.push(el('button', { type: 'button', onclick: () => ext.go('form', { id: card.id }), text: ext.t('phone.edit') }));
       if (card.deletable)
         actions.push(
@@ -265,9 +525,8 @@
         el(
           'div',
           { class: 'tasks-card' },
+          pills,
           el('h1', { class: 'tasks-card-title', text: cardTitle(card) }),
-          ext.field(ext.t('phone.assignedTo'), assign),
-          status ? ext.field(ext.t('phone.status'), status) : null,
           progressBlock(ext, board, card, info),
           info?.handoff?.length ? el('p', { class: 'muted', text: ext.t('phone.handoffNext', { names: info.handoff.join(' → ') }) }) : null,
           info?.details ? el('section', { class: 'tasks-box' }, el('h2', { text: ext.t('phone.details') }), el('div', { class: 'bubble-text' }, ext.richText(info.details))) : null,
@@ -335,6 +594,7 @@
     const startNow = el('input', { type: 'checkbox' });
     const startBox = el('label', { class: 'check-row' }, startNow, el('span', { text: ext.t('phone.startNow') }));
     const paintStart = () => startBox.classList.toggle('hidden', !assign || !isAgentColumn(assign.value));
+    if (assign && ext.params.column && columns.some((c) => c.id === ext.params.column)) assign.value = ext.params.column;
     assign?.addEventListener('change', paintStart);
     paintStart();
 
@@ -385,7 +645,7 @@
     async summary(ext) {
       const board = await loadBoard(ext);
       const cards = board?.cards || [];
-      const review = cards.filter((c) => c.run === 'review').length;
+      const review = cards.filter((c) => c.column !== 'done' && c.column !== 'todo' && stageOf(c) === 'review').length;
       if (review) return { text: ext.t('phone.sumReview', { n: review }), hot: true };
       const waiting = cards.filter((c) => c.run === 'waiting').length;
       if (waiting) return { text: ext.t('phone.sumWaiting', { n: waiting }), hot: true };
@@ -398,10 +658,10 @@
     // Above the agent's message box: the cards this agent is working on.
     async agentActions(ext, agent) {
       const board = await ext.call('board', agent.cwd, true);
-      const mine = (board?.cards || []).filter((c) => c.column === agent.id && (c.run === 'running' || c.run === 'waiting' || c.run === 'review' || c.starting));
+      const mine = (board?.cards || []).filter((c) => c.column === agent.id && (c.run === 'running' || c.run === 'waiting' || c.starting || stageOf(c) === 'review'));
       return mine.slice(0, 3).map((card) => ({
         label: (card.title.length > 24 ? `${card.title.slice(0, 23)}…` : card.title),
-        tone: card.run === 'waiting' ? 'accent' : card.run === 'review' ? 'ok' : '',
+        tone: card.run === 'waiting' ? 'accent' : stageOf(card) === 'review' ? 'ok' : '',
         onclick: () => ext.go('card', { id: card.id }),
       }));
     },
