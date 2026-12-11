@@ -1,5 +1,7 @@
-// Task boards on disk, one file per office, so a change only rewrites that office and a broken
-// file doesnt take the others with it:
+// Task boards as JSON files, one per office. Since tasks.db (task-db.js) this is only used by apps
+// without node:sqlite, and to read the old files once when they are imported into the database.
+// One file per office, so a change only rewrites that office and a broken file doesnt take the
+// others with it:
 //
 // <dataDir>/
 //   boards/<hash>.json      { cwd, cards } of one office (hash of the folder)
@@ -114,6 +116,7 @@ function openBoardStore(dir) {
   return {
     dir,
     problems,
+    logFile,
     load,
     save,
     readDetails(cardId) {

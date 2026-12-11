@@ -17,15 +17,17 @@
 // run, a hand-off or the app), so a card never moves without a trace, and a deleted card
 // can be restored from there (the card's History and the board's Deleted list).
 //
-// Data lives in this extension's folder (board-store.js). The first run moves the boards, the
-// office settings the app kept before (ctx.legacy).
+// Data lives in this extension's folder: tasks.db (SQLite, task-db.js), or JSON files
+// (board-store.js) in apps without node:sqlite. The first run moves the boards and the office
+// settings the app kept before (ctx.legacy).
 
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const recurrence = require('./recurrence');
 const triggers = require('./triggers');
-const { openBoardStore, repairBoards } = require('./board-store');
+const { repairBoards } = require('./board-store');
+const { openTaskStore } = require('./task-db');
 const { STAGES, STATUSES, isOwnerColumn, statusOf, ownerOf, stageForRun } = require('./stages');
 
 const CARD_TITLE_MAX = 300;
@@ -49,7 +51,11 @@ const samePlace = (a, b) => a.column === b.column && (a.stage || '') === (b.stag
 
 function activate(ctx) {
   const t = ctx.t;
-  const store = openBoardStore(ctx.dataDir);
+  // SQLite (tasks.db) when the app has it, else the JSON files (task-db.js). Offices the app knows
+  // help the first import match old log files to their office.
+  const store = openTaskStore(ctx.dataDir, {
+    cwds: () => [...new Set([...(ctx.offices?.list?.() || []).map((o) => o.cwd), ...ctx.agents.list().map((a) => a.cwd)])],
+  });
   const timers = [];
   const startingCards = new Set(); // ids of cards being handed to an agent (can take 45 s)
   const deliveringTo = new Set(); // agents getting a card right now
@@ -365,7 +371,7 @@ function activate(ctx) {
   // Brings a deleted card back where it was (the Backlog if that person is gone), without its run.
   function restoreCard(cwd, id) {
     if (findCard(cwd, id)) return cardsOf(cwd);
-    const entry = store.readLog(cwd, (e) => e.action === 'delete' && e.card === id && e.saved?.card, 1)[0];
+    const entry = store.readLog(cwd, (e) => e.action === 'delete' && e.card === id && e.saved?.card, 1, id)[0];
     if (!entry) return cardsOf(cwd);
     const card = { ...entry.saved.card };
     delete card.run;
@@ -710,7 +716,7 @@ function activate(ctx) {
     return deleteCard(cwd, id, 'you');
   });
   // What happened to one card, the latest first (the card's History).
-  ctx.handle('history', (cwd, id) => store.readLog(cwd, (e) => e.card === id, 30).map(({ saved, ...e }) => e));
+  ctx.handle('history', (cwd, id) => store.readLog(cwd, (e) => e.card === id, 30, id).map(({ saved, ...e }) => e));
   ctx.handle('deleted', (cwd) => deletedCards(cwd));
   ctx.handle('restore', (cwd, id) => restoreCard(cwd, String(id)));
 
@@ -1076,6 +1082,7 @@ function activate(ctx) {
   ctx.onDispose(() => {
     for (const stop of timers) stop();
     ctx.power.keepAwake(false);
+    store.close(); // a reload opens the database again
   });
 }
 

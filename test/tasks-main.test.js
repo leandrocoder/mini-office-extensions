@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { openTaskStore } = require('../tasks/task-db');
 const { activate } = require('../tasks/main');
 
 const CWD = '/work/office';
@@ -170,10 +171,11 @@ test('cards and settings left from the old Jira integration become plain', () =>
   const first = fakeApp();
   const c = add(first, 'PROJ-1 Old issue', 'a1');
   first.stop();
-  const file = fs.readdirSync(path.join(first.dataDir, 'boards'))[0];
-  const board = JSON.parse(fs.readFileSync(path.join(first.dataDir, 'boards', file)));
-  board.cards[0].jira = { id: '1', key: 'PROJ-1', url: 'https://x.atlassian.net/browse/PROJ-1' };
-  fs.writeFileSync(path.join(first.dataDir, 'boards', file), JSON.stringify(board));
+  const db = openTaskStore(first.dataDir);
+  const cards = db.load()[CWD];
+  cards[0].jira = { id: '1', key: 'PROJ-1', url: 'https://x.atlassian.net/browse/PROJ-1' };
+  db.save(CWD, cards);
+  db.close();
   fs.writeFileSync(path.join(first.dataDir, 'jira.json'), '{}');
   const app = fakeApp({ dataDir: first.dataDir });
   try {

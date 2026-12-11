@@ -70,10 +70,29 @@ with `send_task` shows up in the other's In progress.
 `column` is `todo` (Backlog), `me` or an agent id (that person's row, with `stage`: `todo`,
 `in_progress` or `review`), or `done` (in the row of `doneBy`). See `stages.js`.
 
-Every change of place, every new card, deletion and restore is appended to the office's log
-(`log/<hash>.jsonl` in the extension's data folder) with who made it. A deleted card is kept whole
-there, details included; that is where **Restore** reads it from. The log keeps about 1 MB per
-office.
+Every change of place, every new card, deletion and restore goes to the office's log with who made
+it. A deleted card is kept whole there, details included; that is where **Restore** reads it from.
+The log keeps the last 5000 entries per office.
+
+## Where the data is
+
+`data/extension-data/tasks/tasks.db`, a SQLite database (`task-db.js`):
+
+| Table | What |
+|---|---|
+| `cards` | One row per card: `id`, `cwd` (office), `position`, `title`, `column_id`, and the whole card as JSON in `data` |
+| `details` | The long text of a card (`card_id`, `text`) |
+| `log` | The office's log, one row per entry (`cwd`, `at`, `action`, `card`, and the entry as JSON) |
+| `meta` | Schema version and when the JSON files were imported |
+
+A change only writes the cards that changed, in one transaction, so a crash leaves the board as it
+was before or after, never half of it. Any SQLite tool opens it, for example
+`sqlite3 tasks.db "select title, column_id from cards"`. Close the app before changing it by hand:
+the extension keeps the boards in memory and its next save wins.
+
+The first open with this version imports the old JSON files (`boards/`, `details/`, `log/`) in one
+transaction and moves them to `json-backup-<date>/`, never deleting them. Apps without `node:sqlite`
+(Electron before 35) keep using the JSON files (`board-store.js`).
 
 ## Elsewhere in the app
 
