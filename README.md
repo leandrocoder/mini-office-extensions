@@ -12,7 +12,7 @@ come back until you install it again (**Install from a git repo** > **See the of
 | [Employee of the month](employee-of-the-month/) | A monthly ranking per office with a podium, and a crown for each leader. |
 | [Notes](notes/) | Notes per office, rendered as Markdown. Agents use `read_notes` and `edit_notes`. |
 | [Open project](open-project/) | Buttons on the top bar that open the current office's folder in VS Code or in the Finder/Explorer. |
-| [Office map](office-map/) | All offices from above in a pixel-art world, live. |
+| [Office map](office-map/) | All offices in a 3D world you can turn around, with the pixel-art employees, live. |
 | [Tasks](tasks/) | A task board per office that hands cards to the agents, with recurring cards and GitHub triggers. |
 | [Workflows](workflows/) | Terminal commands and requests to agents saved as steps, run with one button or on a schedule. |
 

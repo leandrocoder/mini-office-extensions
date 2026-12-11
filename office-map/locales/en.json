@@ -3,6 +3,7 @@
   "map.closeCard": "Close",
   "map.fit": "See all",
   "map.none": "No one hired yet.",
+  "map.noGl": "The 3D map needs WebGL, and it isn't available here.",
   "map.inOffice": "{n}/{total} in the office",
   "map.noProfession": "No profession set",
   "map.notIn": "Not in the office right now",

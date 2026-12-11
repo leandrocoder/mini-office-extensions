@@ -1,17 +1,23 @@
-// Office map extension: every office seen from above, in a pixel-art world. Each office is a room
-// with one desk per employee, and the status comes live from the app: who is working types at the
-// computer, who is free sometimes gets up for a coffee, the sofa or a chat with a coworker, who is
-// calling raises a hand and who is away is not there (walks out and in through the door).
+// Office map extension: every office in a 3D world, live. Each office is a room with one desk per
+// employee, and the status comes live from the app: who is working types at the computer, who is
+// free sometimes gets up for a coffee, the sofa or a chat with a coworker, who is calling raises a
+// hand and who is away is not there (walks out and in through the door).
+//
+// The rooms are low-poly 3D (three.js, in vendor/) and the camera turns around them; the people
+// are the app's pixel-art sprites (ext.art.avatar), standing up and facing the camera. The room
+// colors and the back wall art come from the app (ext.art.room), the same the office panel and the
+// office form use.
 //
 // Its icon on the activity bar opens the map on its own screen; the office panel's room and the
-// palette (⌘P) open it too. The room art (walls, floor, desks) comes from the app (ext.art.room),
-// the same the office panel and the office form use.
+// palette (⌘P) open it too.
+const SCRIPT_SRC = document.currentScript?.src || '';
+
 MiniOffice.extension((ext) => {
   const Av = ext.art.avatar;
-  const { T, ROOM_W, DESKS_PER_ROW, themeFor, hash, hsl, clamp, px, skyColor, drawPlant, drawRoom, drawDesk, drawChairBack, drawChairSeat } = ext.art.room;
+  const { T, ROOM_W, DESKS_PER_ROW, themeFor, hash, hsl, clamp, px, skyColor, drawRoom } = ext.art.room;
 
   // ---------- Engine (world, people, camera, drawing, input) ----------
-  // Engine.init({ root, t, getRooms, onOpen, onAnswer }) binds a screen; then open(), close(),
+  // Engine.init({ root, t, THREE, getRooms, onOpen, onAnswer }) binds a screen; then open(), close(),
   // refresh(). getRooms() returns [{ key, name, look, agents: [{ id, name, profession,
   // appearance, status, doing, approval, stuck }] }], status 'working' | 'idle' | 'calling' | 'away'.
   const Engine = (() => {
@@ -34,8 +40,6 @@ MiniOffice.extension((ext) => {
     let worldW = 0;
     let worldH = 0;
     let layoutSig = '';
-    let staticLayer = null;
-    let staticAt = 0;
 
     function newPerson(d) {
       return {
@@ -124,7 +128,12 @@ MiniOffice.extension((ext) => {
         buildGrid(room);
         rooms.push(room);
       });
-      for (const id of [...people.keys()]) if (!seen.has(id)) people.delete(id);
+      for (const [id, p] of [...people]) {
+        if (seen.has(id)) continue;
+        dropPersonGl(p);
+        dropSprites(id);
+        people.delete(id);
+      }
 
       let y = GAP;
       for (let i = 0; i < rooms.length; i += ROOM_COLS) {
@@ -138,7 +147,7 @@ MiniOffice.extension((ext) => {
       }
       worldW = GAP + Math.min(ROOM_COLS, Math.max(1, rooms.length)) * (ROOM_W * T + GAP);
       worldH = Math.max(y, GAP * 2);
-      staticLayer = null;
+      buildScene();
       updateNone();
       if (selected && !people.has(selected.id)) select(null);
       if (follow && !people.has(follow.id)) follow = null;
@@ -168,7 +177,8 @@ MiniOffice.extension((ext) => {
           if (p.look !== look) {
             p.look = look;
             p.app = Av.normalizeAppearance(d.appearance);
-            for (const k of [...spriteCache.keys()]) if (k.startsWith(`${p.id}|`)) spriteCache.delete(k);
+            dropSprites(p.id);
+            if (p.gl) p.gl.sp = null;
           }
           setStatus(p, d.status);
         }
@@ -438,19 +448,448 @@ MiniOffice.extension((ext) => {
         p.bubble = null;
       }
     }
+    // ---------- 3D scene ----------
+    // World units are the old 2D pixels: x goes right, the old y is z (toward the camera at the
+    // start) and y is up. The back wall is the 48 px strip at the top of each room in 2D, now
+    // standing up; the floor starts behind it, at z = 3 tiles.
+    const WALL_H = 48;
+    const WALL_T = 4;
+    const FOV = 32;
+    const PITCH_MIN = (24 * Math.PI) / 180;
+    const PITCH_MAX = (78 * Math.PI) / 180;
+    const PITCH_START = (52 * Math.PI) / 180;
+    const SCALE_MAX = 8; // the closest zoom, in screen px per world unit
+    const IDLE_FPS = 20; // nothing walks and the camera is still: draw at most this often
+    const DIRS = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
+    const CODE_COLORS = ['#7dd3fc', '#f9a8d4', '#86efac', '#fde68a', '#c4b5fd'];
+
+    let THREE = null;
+    let gl = null; // { renderer, scene, camera, world, people, hemi, sun, raycaster, unitBox, mats, ... }
+
+    // "hsl(h s% l%)" of the room art as hex, for three.js colors.
+    function hslHex(h, s, l) {
+      s /= 100;
+      l /= 100;
+      const k = (n) => (n + h / 30) % 12;
+      const a = s * Math.min(l, 1 - l);
+      const f = (n) => Math.round(255 * (l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)))));
+      return `#${[f(0), f(8), f(4)].map((v) => v.toString(16).padStart(2, '0')).join('')}`;
+    }
+
+    function pixelTexture(canvas, repeat) {
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.magFilter = THREE.NearestFilter;
+      tex.minFilter = repeat ? THREE.LinearMipmapLinearFilter : THREE.NearestFilter;
+      tex.generateMipmaps = !!repeat;
+      if (repeat) {
+        tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+        tex.anisotropy = 4;
+      }
+      return tex;
+    }
+
+    // Lit material of a flat color, shared inside the scene (freed with it).
+    function mat(color) {
+      let m = gl.mats.get(color);
+      if (!m) {
+        m = new THREE.MeshLambertMaterial({ color });
+        gl.mats.set(color, m);
+      }
+      return m;
+    }
+
+    // A box from corner (x0, y0, z0) to (x1, y1, z1). material: one or six (+x, -x, +y, -y, +z, -z).
+    function box(parent, material, x0, y0, z0, x1, y1, z1) {
+      const m = new THREE.Mesh(gl.unitBox, typeof material === 'string' ? mat(material) : material);
+      m.scale.set(x1 - x0, y1 - y0, z1 - z0);
+      m.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+      parent.add(m);
+      return m;
+    }
+
+    function canvasOf(w, h) {
+      const c = document.createElement('canvas');
+      c.width = w;
+      c.height = h;
+      return c;
+    }
+
+    function createGl(root) {
+      const canvas = document.createElement('canvas');
+      canvas.className = 'om-gl';
+      root.prepend(canvas);
+      let renderer;
+      try {
+        renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'low-power' });
+      } catch (err) {
+        canvas.remove();
+        throw err;
+      }
+      renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+      renderer.setClearColor('#171a22');
+      const scene = new THREE.Scene();
+      const camera = new THREE.PerspectiveCamera(FOV, 1, 1, 20000);
+      const hemi = new THREE.HemisphereLight('#ffffff', '#8a8273', 2);
+      const sun = new THREE.DirectionalLight('#ffffff', 1.6);
+      sun.position.set(-0.45, 1, 0.75);
+      scene.add(hemi, sun);
+      const world = new THREE.Group();
+      const crowd = new THREE.Group();
+      scene.add(world, crowd);
+      gl = {
+        canvas,
+        renderer,
+        scene,
+        camera,
+        world,
+        crowd,
+        hemi,
+        sun,
+        raycaster: new THREE.Raycaster(),
+        unitBox: new THREE.BoxGeometry(1, 1, 1),
+        disc: new THREE.CircleGeometry(1, 20).rotateX(-Math.PI / 2),
+        ring: new THREE.RingGeometry(0.82, 1, 28).rotateX(-Math.PI / 2),
+        plane: new THREE.PlaneGeometry(1, 1),
+        mats: new Map(),
+        disposables: [],
+        walls: [],
+        screens: [],
+        backWalls: [],
+        lightAt: 0,
+      };
+    }
+
+    function disposeWorld() {
+      if (!gl) return;
+      gl.world.clear();
+      for (const m of gl.mats.values()) m.dispose();
+      gl.mats.clear();
+      for (const d of gl.disposables) d.dispose();
+      gl.disposables = [];
+      gl.walls = [];
+      gl.screens = [];
+      gl.backWalls = [];
+    }
+
+    function dropPersonGl(p) {
+      if (!p.gl) return;
+      gl?.crowd.remove(p.gl.sprite, p.gl.shadow, p.gl.ring);
+      p.gl.sprite.material.dispose();
+      p.gl.shadow.material.dispose();
+      p.gl.ring.material.dispose();
+      p.gl = null;
+    }
+
+    function dropSprites(id) {
+      for (const [k, s] of [...spriteCache]) {
+        if (id && !k.startsWith(`${id}|`)) continue;
+        s.tex.dispose();
+        spriteCache.delete(k);
+      }
+    }
+
+    // Frees the WebGL context and everything on it (the screen closed or is built again).
+    function disposeGl() {
+      if (!gl) return;
+      disposeWorld();
+      for (const p of people.values()) dropPersonGl(p);
+      dropSprites(null);
+      gl.unitBox.dispose();
+      gl.disc.dispose();
+      gl.ring.dispose();
+      gl.plane.dispose();
+      gl.renderer.dispose();
+      gl.renderer.forceContextLoss();
+      gl.canvas.remove();
+      gl = null;
+      layoutSig = ''; // the next open builds the scene again
+    }
+
+    // The floor of a room: the same patterns as the room art, plus the rug and the doormat.
+    function floorCanvas(r) {
+      const th = r.theme;
+      const c = canvasOf(r.W * T, (r.H - 3) * T);
+      const ctx = c.getContext('2d');
+      const hc = hash(r.key);
+      for (let ty = 3; ty < r.H; ty++) {
+        for (let tx = 0; tx < r.W; tx++) {
+          const x = tx * T;
+          const y = (ty - 3) * T;
+          if (th.style === 'wood') {
+            for (let k = 0; k < 4; k++) {
+              px(ctx, k % 2 ? th.fb : th.fa, x, y + k * 4, T, 4);
+              px(ctx, 'rgba(0,0,0,0.12)', x, y + k * 4 + 3, T, 1);
+              px(ctx, 'rgba(0,0,0,0.12)', x + ((tx * 7 + ty * 3 + k * 5) % 16), y + k * 4, 1, 3);
+            }
+          } else if (th.style === 'tile') {
+            px(ctx, (tx + ty) % 2 ? th.fa : th.fb, x, y, T, T);
+            px(ctx, 'rgba(0,0,0,0.08)', x, y, T, 1);
+            px(ctx, 'rgba(0,0,0,0.08)', x, y, 1, T);
+          } else {
+            px(ctx, th.fa, x, y, T, T);
+            const h = hash(`${tx},${ty}`);
+            for (let k = 0; k < 4; k++) px(ctx, th.fb, x + ((h >> (k * 4)) & 15), y + ((h >> (k * 4 + 2)) & 15), 1, 1);
+          }
+        }
+      }
+      if (r.H > 9) {
+        const y = 3 * T;
+        px(ctx, 'rgba(0,0,0,0.08)', 14 * T + 2, y + 2, 4 * T - 4, (r.H - 8) * T);
+        px(ctx, hsl((hc >> 6) % 360, 18, 46), 14 * T + 4, y + 4, 4 * T - 8, (r.H - 8) * T - 4);
+        px(ctx, hsl((hc >> 6) % 360, 18, 54), 14 * T + 7, y + 7, 4 * T - 14, (r.H - 8) * T - 10);
+      }
+      const H = (r.H - 3) * T;
+      px(ctx, '#6b4f3a', r.doorX * T + 2, H - 7, 28, 6);
+      px(ctx, '#7d5d45', r.doorX * T + 4, H - 6, 24, 4);
+      return c;
+    }
+
+    // The back wall as the room art draws it (windows with the sky, whiteboard, clock, painting).
+    function paintBackWall(r, canvas) {
+      const ctx = canvas.getContext('2d');
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      const [skyA, skyB, night] = skyColor();
+      drawRoom(ctx, { key: r.key, W: r.W, H: r.H, theme: r.theme, doorX: r.doorX, ox: 0, oy: 0 }, skyA, skyB, night);
+    }
+
+    // Side and front walls: the wall colors without the decoration.
+    function plainWallCanvas(th) {
+      const c = canvasOf(4, WALL_H);
+      const ctx = c.getContext('2d');
+      px(ctx, th.wall, 0, 0, 4, WALL_H);
+      px(ctx, th.wallD, 0, 30, 4, 14);
+      px(ctx, th.trim, 0, 29, 4, 1);
+      px(ctx, th.trim, 0, 44, 4, 4);
+      px(ctx, th.trim, 0, 0, 4, 4);
+      return c;
+    }
+
+    function plant(parent, x, z, big) {
+      const pot = new THREE.Mesh(new THREE.CylinderGeometry(4.5, 3.6, 7, 8), mat('#8b5a3c'));
+      pot.position.set(x, 3.5, z);
+      const rim = new THREE.Mesh(new THREE.CylinderGeometry(5, 5, 1.2, 8), mat('#a36a47'));
+      rim.position.set(x, 7, z);
+      const leaves = new THREE.Mesh(new THREE.IcosahedronGeometry(big ? 7.5 : 5.5, 0), new THREE.MeshLambertMaterial({ color: '#4fa85d', flatShading: true }));
+      leaves.position.set(x, big ? 16 : 12, z);
+      leaves.scale.set(1, big ? 1.35 : 1, 1);
+      leaves.rotation.y = (x + z) * 0.37;
+      const top = new THREE.Mesh(new THREE.IcosahedronGeometry(big ? 4.5 : 3.2, 0), new THREE.MeshLambertMaterial({ color: '#3f8f4e', flatShading: true }));
+      top.position.set(x + 2, big ? 24 : 16, z - 1);
+      parent.add(pot, rim, leaves, top);
+      gl.disposables.push(pot.geometry, rim.geometry, leaves.geometry, leaves.material, top.geometry, top.material);
+    }
+
+    function buildRoom(r) {
+      const g = new THREE.Group();
+      g.position.set(r.ox, 0, r.oy);
+      gl.world.add(g);
+      const th = r.theme;
+      const W = r.W * T;
+      const H = r.H * T;
+      const back = 3 * T;
+
+      // floor
+      const floorTex = pixelTexture(floorCanvas(r));
+      const floorMat = new THREE.MeshLambertMaterial({ map: floorTex });
+      const floor = new THREE.Mesh(gl.plane, floorMat);
+      floor.rotation.x = -Math.PI / 2;
+      floor.scale.set(W, H - back, 1);
+      floor.position.set(W / 2, 0.05, back + (H - back) / 2);
+      g.add(floor);
+      gl.disposables.push(floorTex, floorMat);
+
+      // walls: each knows which way it faces, to drop when it stands between the camera and the room
+      const outer = mat('#2c2b36');
+      const cut = mat(th.trim);
+      const backCanvas = canvasOf(W, WALL_H);
+      paintBackWall(r, backCanvas);
+      const backTex = pixelTexture(backCanvas);
+      const backMat = new THREE.MeshLambertMaterial({ map: backTex });
+      const plainTex = pixelTexture(plainWallCanvas(th));
+      const plainMat = new THREE.MeshLambertMaterial({ map: plainTex });
+      gl.disposables.push(backTex, backMat, plainTex, plainMat);
+      gl.backWalls.push({ r, canvas: backCanvas, tex: backTex });
+      const faces = (inner, side) => {
+        const list = [outer, outer, cut, outer, outer, outer];
+        list[side] = inner;
+        return list;
+      };
+      // (nx, nz): the way the wall faces, out of the room. y0 > 0: the piece over the door.
+      const wall = (nx, nz, material, x0, z0, x1, z1, y0 = 0) => {
+        const mesh = box(g, material, x0, y0, z0, x1, WALL_H, z1);
+        gl.walls.push({ mesh, nx, nz, y0, full: material, cut, standing: true });
+      };
+      wall(0, -1, faces(backMat, 4), -WALL_T, back - WALL_T, W + WALL_T, back);
+      wall(-1, 0, faces(plainMat, 0), -WALL_T, back - WALL_T, 0, H + WALL_T);
+      wall(1, 0, faces(plainMat, 1), W, back - WALL_T, W + WALL_T, H + WALL_T);
+      wall(0, 1, faces(plainMat, 5), -WALL_T, H, r.doorX * T, H + WALL_T);
+      wall(0, 1, faces(plainMat, 5), (r.doorX + 2) * T, H, W + WALL_T, H + WALL_T);
+      wall(0, 1, faces(plainMat, 5), r.doorX * T, H, (r.doorX + 2) * T, H + WALL_T, WALL_H - 8);
+
+      // sofa, against the back wall
+      const hc = hash(r.key);
+      const sofaH = th.sofa ?? (hc >> 4) % 360;
+      const sofaC = hslHex(sofaH, 35, 42);
+      const sofaL = hslHex(sofaH, 35, 52);
+      const sx = 14 * T;
+      box(g, sofaC, sx + 2, 0, back, sx + 46, 7, back + 16);
+      box(g, sofaL, sx + 5, 7, back + 5, sx + 43, 9, back + 16);
+      box(g, sofaC, sx + 2, 7, back, sx + 46, 21, back + 5);
+      box(g, sofaL, sx + 3, 19, back + 0.5, sx + 45, 21.5, back + 4.5);
+      box(g, sofaC, sx, 0, back, sx + 5, 13, back + 16);
+      box(g, sofaC, sx + 43, 0, back, sx + 48, 13, back + 16);
+
+      // coffee machine
+      const cx = 17 * T + 1;
+      box(g, '#3d4049', cx, 0, back, cx + 14, 28, back + 10);
+      box(g, '#555a66', cx + 1, 19, back + 10, cx + 13, 27, back + 10.5);
+      box(g, '#222222', cx + 3, 6, back + 10, cx + 11, 16, back + 10.5);
+      box(g, '#f8f8f8', cx + 5, 6, back + 7, cx + 9, 10, back + 11);
+      box(g, '#ef4444', cx + 10, 23, back + 10.4, cx + 12, 25, back + 10.8);
+      box(g, '#4ade80', cx + 2, 23, back + 10.4, cx + 4, 25, back + 10.8);
+
+      // plants
+      plant(g, 8, back + 8, true);
+      plant(g, 8, H - 8, false);
+      plant(g, 17 * T + 8, H - 8, false);
+      plant(g, W + 32, H - 8, true);
+
+      // desks, computers and chairs
+      for (const d of r.desks) {
+        const x = d.tx * T;
+        const z = d.ty * T;
+        box(g, '#4f3c2a', x + 2, 0, z, x + 4, 11, z + 2);
+        box(g, '#4f3c2a', x + 28, 0, z, x + 30, 11, z + 2);
+        box(g, '#4f3c2a', x + 2, 0, z + 9, x + 4, 11, z + 11);
+        box(g, '#4f3c2a', x + 28, 0, z + 9, x + 30, 11, z + 11);
+        box(g, ['#8b6a4a', '#8b6a4a', '#a47f5b', '#6c5037', '#6c5037', '#8b6a4a'].map(mat), x, 11, z - 2, x + 32, 13, z + 12);
+        box(g, '#3a3e48', x + 11, 13, z - 1, x + 21, 13.6, z + 3);
+        box(g, '#23262e', x + 14, 13, z, x + 18, 16, z + 2);
+        box(g, '#23262e', x + 6, 15, z - 0.5, x + 26, 29, z + 1.5);
+        box(g, '#d6d9e0', x + 10, 13, z + 5, x + 22, 13.8, z + 8);
+        box(g, '#d6d9e0', x + 24, 13, z + 5, x + 26, 14, z + 8);
+        const seed = d.owner?.seed || 0;
+        if (seed & 1) box(g, ['#f3f4f6', '#f3f4f6', '#6b4f3a', '#f3f4f6', '#f3f4f6', '#f3f4f6'].map(mat), x + 2, 13, z + 1, x + 6, 17, z + 5);
+        if (seed & 2) box(g, '#fef3c7', x + 26, 13, z + 1, x + 31, 13.5, z + 7);
+        const screenCanvas = canvasOf(18, 11);
+        const screenTex = pixelTexture(screenCanvas);
+        const screenMat = new THREE.MeshBasicMaterial({ map: screenTex });
+        const screen = new THREE.Mesh(gl.plane, screenMat);
+        screen.scale.set(18, 11, 1);
+        screen.position.set(x + 16, 22.5, z + 1.55);
+        g.add(screen);
+        gl.disposables.push(screenTex, screenMat);
+        gl.screens.push({ d, canvas: screenCanvas, tex: screenTex, key: '' });
+
+        const cxs = d.seatX;
+        const czs = d.seatY;
+        box(g, '#2a2d35', cxs - 5, 0, czs - 5, cxs + 5, 1, czs - 3);
+        box(g, '#2a2d35', cxs - 1, 1, czs - 5, cxs + 1, 6, czs - 3);
+        box(g, '#353a46', cxs - 6, 6, czs - 9, cxs + 6, 8, czs + 1);
+        box(g, '#3c4250', cxs - 6, 8, czs + 1, cxs + 6, 14, czs + 3);
+        box(g, '#4b5263', cxs - 5, 12, czs + 0.8, cxs + 5, 13.5, czs + 1.2);
+      }
+    }
+
+    function buildGround() {
+      const c = canvasOf(32, 32);
+      const ctx = c.getContext('2d');
+      for (const [x, y] of [
+        [0, 0],
+        [16, 0],
+        [0, 16],
+        [16, 16],
+      ]) {
+        px(ctx, (x + y) / T % 2 ? '#c9c5bd' : '#d1cdc5', x, y, T, T);
+        px(ctx, '#bdb9b1', x, y, T, 1);
+        px(ctx, '#bdb9b1', x, y, 1, T);
+      }
+      const pad = 40 * T;
+      const w = worldW + pad * 2;
+      const h = worldH + pad * 2;
+      const tex = pixelTexture(c, true);
+      tex.repeat.set(w / 32, h / 32);
+      const m = new THREE.MeshLambertMaterial({ map: tex });
+      const ground = new THREE.Mesh(gl.plane, m);
+      ground.rotation.x = -Math.PI / 2;
+      ground.scale.set(w, h, 1);
+      ground.position.set(worldW / 2, 0, worldH / 2);
+      gl.world.add(ground);
+      gl.disposables.push(tex, m);
+    }
+
+    function buildScene() {
+      if (!gl) return;
+      disposeWorld();
+      buildGround();
+      for (const r of rooms) buildRoom(r);
+      gl.lightAt = 0;
+      needDraw = true;
+    }
+
+    // The computer screen of a desk, as in the room art: code while working, yellow blink while
+    // calling, a screensaver otherwise and off when the owner is away.
+    function screenKey(p, now) {
+      const atDesk = p.visible && p.atSeat && !p.cur;
+      if (!p.visible) return 'off';
+      if (atDesk && p.status === 'working') return `w${Math.floor(now * 5 + (p.seed % 11))}`;
+      if (atDesk && p.status === 'calling') return `c${Math.floor(now * 2.5) % 2}`;
+      const k = now * 0.6 + (p.seed % 13);
+      return `s${Math.floor(Math.abs(((k * 7) % 30) - 15))},${Math.floor(Math.abs(((k * 4) % 16) - 8))}`;
+    }
+
+    function paintScreen(ctx, p, key) {
+      const sw = 18;
+      const sh = 11;
+      if (key === 'off') {
+        px(ctx, '#0b0d12', 0, 0, sw, sh);
+        px(ctx, '#7f1d1d', sw - 2, sh - 2, 1, 1);
+      } else if (key[0] === 'w') {
+        px(ctx, '#141c30', 0, 0, sw, sh);
+        const shift = Number(key.slice(1));
+        for (let i = 0; i < 5; i++) {
+          const h = hash(`${p.id}:${shift + i}`);
+          const indent = (h & 3) * 2;
+          const w = 3 + ((h >> 3) % 10);
+          px(ctx, CODE_COLORS[(h >> 7) % CODE_COLORS.length], 1 + indent, 1 + i * 2, Math.min(w, sw - 2 - indent), 1);
+        }
+      } else if (key[0] === 'c') {
+        const on = key === 'c0';
+        px(ctx, on ? '#facc15' : '#3b3413', 0, 0, sw, sh);
+        px(ctx, on ? '#3b3413' : '#facc15', 8, 2, 2, 5);
+        px(ctx, on ? '#3b3413' : '#facc15', 8, 8, 2, 1);
+      } else {
+        const [bx, by] = key.slice(1).split(',').map(Number);
+        px(ctx, '#1b2f4d', 0, 0, sw, sh);
+        px(ctx, '#60a5fa', clamp(bx, 0, sw - 2), clamp(by, 0, sh - 2), 2, 2);
+      }
+    }
+
+    // Light and windows follow the time of day (the room art's sky); checked once a minute.
+    function updateDaylight() {
+      const night = skyColor()[2];
+      gl.hemi.color.set(night ? '#aab4e6' : '#ffffff');
+      gl.hemi.intensity = night ? 1.35 : 2;
+      gl.sun.color.set(night ? '#8090d0' : '#fff6e8');
+      gl.sun.intensity = night ? 0.7 : 1.6;
+      for (const b of gl.backWalls) {
+        paintBackWall(b.r, b.canvas);
+        b.tex.needsUpdate = true;
+      }
+    }
 
     // ---------- sprites ----------
+    // One texture per person, pose, direction and frame (freed when the person leaves the map).
     const spriteCache = new Map();
     function sprite(p, pose, dir, frame, seated) {
       const key = `${p.id}|${pose}|${dir}|${frame}|${seated ? 1 : 0}`;
       let s = spriteCache.get(key);
       if (s) return s;
       const r = Av.renderCharacter({ appearance: p.app, pose, dir, frame, seated });
-      const c = document.createElement('canvas');
-      c.width = r.buf.w;
-      c.height = r.buf.h;
+      const c = canvasOf(r.buf.w, r.buf.h);
       c.getContext('2d').putImageData(new ImageData(r.buf.data, r.buf.w, r.buf.h), 0, 0);
-      s = { c, ax: r.ax, ay: r.ay };
+      s = { tex: pixelTexture(c), w: r.buf.w, h: r.buf.h, ax: r.ax, ay: r.ay, data: r.buf.data };
       spriteCache.set(key, s);
       return s;
     }
@@ -462,55 +901,99 @@ MiniOffice.extension((ext) => {
       return Math.floor(now * 1.3 + (p.seed % 5) * 0.37) % 2;
     }
 
-    // ---------- desenho estático (chão, paredes, móveis encostados) ----------
-    function renderStatic() {
-      const c = document.createElement('canvas');
-      c.width = worldW;
-      c.height = worldH;
-      const ctx = c.getContext('2d');
-      for (let y = 0; y < worldH; y += T) {
-        for (let x = 0; x < worldW; x += T) {
-          px(ctx, ((x + y) / T) % 2 ? '#c9c5bd' : '#d1cdc5', x, y, T, T);
-          px(ctx, '#bdb9b1', x, y, T, 1);
-          px(ctx, '#bdb9b1', x, y, 1, T);
-        }
-      }
-      for (const r of rooms) drawPlant(ctx, r.ox + r.W * T + 24, r.oy + r.H * T - 20, true);
-      const [skyA, skyB, night] = skyColor();
-      for (const r of rooms) drawRoom(ctx, r, skyA, skyB, night);
-      return c;
+    // The sprite direction as seen from the camera: walking "right" in the world looks like
+    // walking left when the camera is on the other side.
+    function viewDir(dir) {
+      const [x, z] = DIRS[dir] || DIRS.up;
+      const ahead = -x * Math.sin(cam.yaw) - z * Math.cos(cam.yaw);
+      const right = x * Math.cos(cam.yaw) - z * Math.sin(cam.yaw);
+      if (Math.abs(ahead) >= Math.abs(right) - 1e-6) return ahead > 0 ? 'up' : 'down';
+      return right > 0 ? 'right' : 'left';
     }
 
-    // ---------- desenho dinâmico ----------
-    function drawBubble(ctx, x, y, kind, now) {
-      y += Math.round(Math.sin(now * 6) * 1.2);
-      px(ctx, '#1f2330', x - 6, y - 10, 13, 11);
-      px(ctx, '#ffffff', x - 5, y - 9, 11, 9);
-      px(ctx, '#ffffff', x - 1, y - 1, 3, 2);
-      px(ctx, '#1f2330', x - 1, y + 1, 3, 1);
+    // Seen from above, an upright sprite looks squashed: stretch it back, more the higher the camera.
+    const stretch = () => clamp(0.75 / Math.cos(cam.pitch), 1, 2);
+    // Seated sprites sit on the chair (or the sofa), not on the floor.
+    const SEAT_Y = 6;
+    const liftOf = (p) => (p.seated ? SEAT_Y : 0);
+
+    function personGl(p) {
+      if (p.gl) return p.gl;
+      const sprite = new THREE.Mesh(gl.plane, new THREE.MeshBasicMaterial({ transparent: true, alphaTest: 0.3 }));
+      sprite.userData.person = p;
+      const shadow = new THREE.Mesh(gl.disc, new THREE.MeshBasicMaterial({ color: '#000000', transparent: true, opacity: 0.22, depthWrite: false }));
+      const ring = new THREE.Mesh(gl.ring, new THREE.MeshBasicMaterial({ color: '#fde047', transparent: true, opacity: 0.9, depthWrite: false }));
+      sprite.renderOrder = 2;
+      shadow.renderOrder = 1;
+      ring.renderOrder = 1;
+      gl.crowd.add(sprite, shadow, ring);
+      p.gl = { sprite, shadow, ring, sp: null };
+      return p.gl;
+    }
+
+    function placePerson(p, now) {
+      const g = personGl(p);
+      const show = p.visible && !!p.room;
+      g.sprite.visible = show;
+      g.shadow.visible = show && !p.seated;
+      g.ring.visible = show && (p === selected || p === hovered);
+      if (!show) return;
+      const sp = sprite(p, p.pose, viewDir(p.dir), frameFor(p, now), p.seated);
+      const wx = p.room.ox + p.x;
+      const wz = p.room.oy + p.y;
+      const k = stretch();
+      const m = g.sprite;
+      if (g.sp !== sp) {
+        m.material.map = sp.tex;
+        m.material.needsUpdate = !g.sp;
+        g.sp = sp;
+      }
+      m.material.opacity = p.alpha;
+      m.rotation.set(0, cam.yaw, 0);
+      m.scale.set(sp.w, sp.h * k, 1);
+      const off = sp.w / 2 - sp.ax;
+      m.position.set(wx + Math.cos(cam.yaw) * off, liftOf(p) + (sp.ay - sp.h / 2) * k, wz - Math.sin(cam.yaw) * off);
+      g.shadow.position.set(wx, 0.2, wz);
+      g.shadow.scale.set(6.5, 1, 3);
+      g.shadow.material.opacity = 0.22 * p.alpha;
+      g.ring.position.set(wx, 0.3, wz);
+      g.ring.scale.set(8.5, 1, 5);
+      g.ring.material.color.set(p === selected ? '#fde047' : '#ffffff');
+      g.ring.material.opacity = (p === selected ? 0.95 : 0.7) * p.alpha;
+    }
+
+    // ---------- overlay (room names, people names, balloons) ----------
+    function drawBubble(c, kind, now) {
+      const y = Math.round(Math.sin(now * 6) * 1.2);
+      px(c, '#1f2330', -6, y - 10, 13, 11);
+      px(c, '#ffffff', -5, y - 9, 11, 9);
+      px(c, '#ffffff', -1, y - 1, 3, 2);
+      px(c, '#1f2330', -1, y + 1, 3, 1);
       if (kind === '!') {
-        px(ctx, '#dc2626', x, y - 8, 2, 4);
-        px(ctx, '#dc2626', x, y - 3, 2, 1);
+        px(c, '#dc2626', 0, y - 8, 2, 4);
+        px(c, '#dc2626', 0, y - 3, 2, 1);
       } else if (kind === 'stuck') {
-        // Travado: balão amarelo com "!" escuro.
-        px(ctx, '#facc15', x - 5, y - 9, 11, 9);
-        px(ctx, '#facc15', x - 1, y - 1, 3, 2);
-        px(ctx, '#78350f', x, y - 8, 2, 4);
-        px(ctx, '#78350f', x, y - 3, 2, 1);
+        // Stuck: a yellow balloon with a dark "!".
+        px(c, '#facc15', -5, y - 9, 11, 9);
+        px(c, '#facc15', -1, y - 1, 3, 2);
+        px(c, '#78350f', 0, y - 8, 2, 4);
+        px(c, '#78350f', 0, y - 3, 2, 1);
       } else {
         const k = Math.floor(now * 3) % 4;
-        for (let i = 0; i < 3; i++) px(ctx, i < k ? '#374151' : '#c7cbd3', x - 3 + i * 3, y - 5, 2, 2);
+        for (let i = 0; i < 3; i++) px(c, i < k ? '#374151' : '#c7cbd3', -3 + i * 3, y - 5, 2, 2);
       }
     }
 
-    // ---------- câmera e canvas ----------
+    // ---------- camera and canvas ----------
     let el = {};
     let ctx = null;
     let dpr = 1;
     let vw = 0;
     let vh = 0;
-    const cam = { x: 0, y: 0, s: 1 };
-    let target = null;
+    // Orbit camera: it looks at (x, 0, z) from dist away, turned by yaw around the vertical and
+    // raised by pitch over the floor. yaw 0 looks at the rooms from the front, like the 2D map.
+    const cam = { x: 0, z: 0, yaw: 0, pitch: PITCH_START, dist: 1000 };
+    let target = null; // a camera the view glides to (any of the keys of cam)
     let follow = null;
     let hovered = null;
     let selected = null;
@@ -519,121 +1002,235 @@ MiniOffice.extension((ext) => {
     let isOpen = false;
     let dirty = true;
     let lastSync = 0;
+    let lastDraw = 0;
+    let needDraw = true;
+    let busy = false; // someone walks or fades: draw every frame
+    let drag = null;
+    const tanHalf = Math.tan((FOV * Math.PI) / 360);
+
+    // Screen px per world unit at the point the camera looks at.
+    const scaleOf = (dist) => vh / (2 * dist * tanHalf);
+    const distOf = (s) => vh / (2 * s * tanHalf);
+    const scale = () => scaleOf(cam.dist);
 
     function resize() {
-      dpr = window.devicePixelRatio || 1;
+      dpr = Math.min(2, window.devicePixelRatio || 1);
       vw = el.canvas.clientWidth;
       vh = el.canvas.clientHeight;
       el.canvas.width = Math.round(vw * dpr);
       el.canvas.height = Math.round(vh * dpr);
+      if (gl) {
+        gl.renderer.setPixelRatio(dpr);
+        gl.renderer.setSize(vw, vh, false);
+      }
+      needDraw = true;
     }
 
-    function fitRect(x, y, w, h, pad = 1.08, topPad = 56) {
-      const s = Math.min(vw / (w * pad), (vh - topPad) / (h * pad));
-      return { x: x + w / 2, y: y + h / 2 - topPad / 2 / s, s: clamp(s, 0.2, 8) };
+    // A camera that shows the rectangle (x, z, w, d) of the floor, from the current angle.
+    function fitRect(x, z, w, d, pad = 1.08, topPad = 56) {
+      const yaw = target?.yaw ?? cam.yaw;
+      const pitch = target?.pitch ?? cam.pitch;
+      const cx = x + w / 2;
+      const cz = z + d / 2;
+      let across = 0;
+      let deep = 0;
+      for (const [px2, pz] of [
+        [x, z],
+        [x + w, z],
+        [x, z + d],
+        [x + w, z + d],
+      ]) {
+        const dx = px2 - cx;
+        const dz = pz - cz;
+        across = Math.max(across, Math.abs(dx * Math.cos(yaw) - dz * Math.sin(yaw)));
+        deep = Math.max(deep, Math.abs(-dx * Math.sin(yaw) - dz * Math.cos(yaw)));
+      }
+      const tall = 2 * deep * Math.sin(pitch) + WALL_H * Math.cos(pitch);
+      const s = clamp(Math.min(vw / (2 * across * pad), Math.max(60, vh - topPad) / (tall * pad)), 0.2, SCALE_MAX);
+      // Leave room for the top bar: the middle of the rectangle sits a bit lower on the screen.
+      const back = topPad / 2 / s / Math.sin(pitch);
+      return { x: cx - Math.sin(yaw) * back, z: cz - Math.cos(yaw) * back, dist: distOf(s) };
     }
-    const fitAll = () => fitRect(0, 0, worldW, worldH, 1.02);
-    const fitRoom = (r) => fitRect(r.ox - 8, r.oy - 40, r.W * T + 16, r.H * T + 56, 1.05);
+    // Every room, from the back walls (the labels stand over them) to the front walls.
+    function fitAll() {
+      if (!rooms.length) return fitRect(0, 0, worldW, worldH, 1.02);
+      const x0 = Math.min(...rooms.map((r) => r.ox)) - 16;
+      const x1 = Math.max(...rooms.map((r) => r.ox + r.W * T)) + 48;
+      const z0 = Math.min(...rooms.map((r) => r.oy)) + T;
+      const z1 = Math.max(...rooms.map((r) => r.oy + r.H * T)) + 16;
+      return fitRect(x0, z0, x1 - x0, z1 - z0, 1.04);
+    }
+    const fitRoom = (r) => fitRect(r.ox - 8, r.oy, r.W * T + 16, r.H * T + 8, 1.05);
+    const maxDist = () => Math.max(fitAll().dist / 0.7, distOf(0.2));
 
-    const toWorld = (sx, sy) => ({ x: (sx - vw / 2) / cam.s + cam.x, y: (sy - vh / 2) / cam.s + cam.y });
-    const toScreen = (wx, wy) => ({ x: (wx - cam.x) * cam.s + vw / 2, y: (wy - cam.y) * cam.s + vh / 2 });
+    function placeCamera() {
+      const c = gl.camera;
+      const flat = Math.cos(cam.pitch) * cam.dist;
+      c.position.set(cam.x + Math.sin(cam.yaw) * flat, Math.sin(cam.pitch) * cam.dist, cam.z + Math.cos(cam.yaw) * flat);
+      c.near = Math.max(1, cam.dist * 0.05);
+      c.far = cam.dist * 3 + (worldW + worldH) * 2;
+      c.aspect = vw / Math.max(1, vh);
+      c.lookAt(cam.x, 0, cam.z);
+      c.updateProjectionMatrix();
+      c.updateMatrixWorld();
+    }
+
+    // The point of the floor under a screen point (null above the horizon).
+    function groundAt(sx, sy) {
+      placeCamera();
+      gl.raycaster.setFromCamera(new THREE.Vector2((sx / vw) * 2 - 1, -(sy / vh) * 2 + 1), gl.camera);
+      const { origin, direction } = gl.raycaster.ray;
+      if (direction.y > -1e-4) return null;
+      const k = -origin.y / direction.y;
+      return { x: origin.x + direction.x * k, z: origin.z + direction.z * k };
+    }
+
+    // A world point on the screen: { x, y, k (px per world unit there), behind }.
+    function project(x, y, z) {
+      const c = gl.camera;
+      const v = new THREE.Vector3(x, y, z);
+      const depth = v.clone().sub(c.position).dot(c.getWorldDirection(new THREE.Vector3()));
+      v.project(c);
+      return { x: ((v.x + 1) / 2) * vw, y: ((1 - v.y) / 2) * vh, k: vh / (2 * Math.max(1, depth) * tanHalf), behind: depth <= 0 || v.z > 1 };
+    }
+
+    // Walls between the camera and their room go down to a low rim, so nobody hides behind them.
+    function cutaway() {
+      const cx = Math.sin(cam.yaw);
+      const cz = Math.cos(cam.yaw);
+      for (const w of gl.walls) {
+        const facing = w.nx * cx + w.nz * cz > 0.3;
+        if (facing === !w.standing) continue;
+        w.standing = !facing;
+        if (w.y0 > 0) {
+          w.mesh.visible = w.standing;
+          continue;
+        }
+        const h = w.standing ? WALL_H : 5;
+        w.mesh.scale.y = h;
+        w.mesh.position.y = h / 2;
+        w.mesh.material = w.standing ? w.full : w.cut;
+      }
+    }
+
+    function angleTo(from, to) {
+      let d = (to - from) % (Math.PI * 2);
+      if (d > Math.PI) d -= Math.PI * 2;
+      if (d < -Math.PI) d += Math.PI * 2;
+      return d;
+    }
+
+    function moveCamera(dt) {
+      if (follow && follow.visible) {
+        target = { x: follow.room.ox + follow.x, z: follow.room.oy + follow.y, dist: Math.min(target?.dist ?? cam.dist, distOf(3.5)), yaw: target?.yaw, pitch: target?.pitch };
+      }
+      if (!target) return false;
+      const k = 1 - Math.pow(0.0015, dt);
+      let done = true;
+      const ease = (key, close) => {
+        if (target[key] === undefined) return;
+        const d = key === 'yaw' ? angleTo(cam[key], target[key]) : target[key] - cam[key];
+        cam[key] += d * k;
+        if (Math.abs(d) > close) done = false;
+      };
+      ease('x', 0.3);
+      ease('z', 0.3);
+      ease('dist', 0.5);
+      ease('yaw', 0.002);
+      ease('pitch', 0.002);
+      if (done && !follow) {
+        for (const key of ['x', 'z', 'dist', 'pitch']) if (target[key] !== undefined) cam[key] = target[key];
+        if (target.yaw !== undefined) cam.yaw += angleTo(cam.yaw, target.yaw);
+        target = null;
+      }
+      return true;
+    }
 
     function frame() {
       raf = 0;
-      if (!isOpen) return;
+      if (!isOpen || !gl) return;
       const now = performance.now() / 1000;
       const dt = Math.min(0.05, now - last);
       last = now;
-      // Os eventos do app marcam dirty; a cada segundo relê de qualquer jeito (nome de escritório etc.).
+      // App events mark it dirty; once a second it reads again anyway (office names etc.).
       if (dirty || now - lastSync > 1) {
         lastSync = now;
         sync();
       }
-      if (!staticLayer || Date.now() - staticAt > 60000) {
-        staticLayer = renderStatic();
-        staticAt = Date.now();
-      }
       if (vw !== el.canvas.clientWidth || vh !== el.canvas.clientHeight) resize();
-      for (const p of people.values()) if (p.room) update(p, now, dt);
-
-      if (follow && follow.visible) {
-        target = { x: follow.room.ox + follow.x, y: follow.room.oy + follow.y - 12, s: Math.max(cam.s, 3.5) };
+      busy = false;
+      for (const p of people.values()) {
+        if (!p.room) continue;
+        update(p, now, dt);
+        if (p.visible && (p.cur?.type === 'walk' || p.fade)) busy = true;
       }
-      if (target) {
-        const k = 1 - Math.pow(0.0015, dt);
-        cam.x += (target.x - cam.x) * k;
-        cam.y += (target.y - cam.y) * k;
-        cam.s += (target.s - cam.s) * k;
-        if (!follow && Math.abs(target.s - cam.s) < 0.002 && Math.hypot(target.x - cam.x, target.y - cam.y) < 0.3) target = null;
-      }
-
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.fillStyle = '#171a22';
-      ctx.fillRect(0, 0, el.canvas.width, el.canvas.height);
-      const s = cam.s * dpr;
-      ctx.setTransform(s, 0, 0, s, (vw / 2 - cam.x * cam.s) * dpr, (vh / 2 - cam.y * cam.s) * dpr);
-      ctx.imageSmoothingEnabled = false;
-      ctx.drawImage(staticLayer, 0, 0);
-
-      const bubbles = [];
-      for (const r of rooms) {
-        const items = [];
-        for (const d of r.desks) {
-          const o = d.owner;
-          items.push({ y: d.ty * T + 13, draw: () => drawDesk(ctx, d, now) });
-          const occupied = o.visible && o.atSeat && !o.cur;
-          const seatedHere = o.visible && o.seated && Math.abs(o.x - d.seatX) < 1 && Math.abs(o.y - d.seatY) < 1;
-          items.push({ y: d.seatY - 12, draw: () => drawChairSeat(ctx, d) });
-          items.push({ y: d.seatY + (seatedHere || occupied ? 0.5 : -0.5), draw: () => drawChairBack(ctx, d) });
-        }
-        for (const p of r.agents) {
-          if (!p.visible) continue;
-          items.push({ y: p.y, draw: () => drawPerson(p, now) });
-          if (p.bubble || p.stuck) bubbles.push(p);
-        }
-        items.sort((a, b) => a.y - b.y);
-        ctx.save();
-        ctx.translate(r.ox, r.oy);
-        for (const it of items) it.draw();
-        ctx.restore();
-      }
-      for (const p of bubbles) {
-        const top = p.seated ? 27 : 32;
-        drawBubble(ctx, p.room.ox + p.x + 7, p.room.oy + p.y - top, p.stuck && p.bubble !== '!' ? 'stuck' : p.bubble, now);
-      }
-
-      drawLabels(now);
+      const moving = moveCamera(dt) || !!drag?.moved;
+      if (moving || busy || needDraw || now - lastDraw >= 1 / IDLE_FPS) draw(now);
       raf = requestAnimationFrame(frame);
     }
 
-    function drawPerson(p, now) {
-      const sp = sprite(p, p.pose, p.dir, frameFor(p, now), p.seated);
-      if (!p.seated) {
-        ctx.globalAlpha = 0.22 * p.alpha;
-        ctx.fillStyle = '#000';
-        ctx.beginPath();
-        ctx.ellipse(p.x, p.y + 1, 7, 2.5, 0, 0, Math.PI * 2);
-        ctx.fill();
+    function draw(now) {
+      lastDraw = now;
+      needDraw = false;
+      if (Date.now() - gl.lightAt > 60000) {
+        gl.lightAt = Date.now();
+        updateDaylight();
       }
-      ctx.globalAlpha = p.alpha;
-      ctx.drawImage(sp.c, Math.round(p.x - sp.ax), Math.round(p.y - sp.ay));
-      if (p === selected || p === hovered) {
-        ctx.globalAlpha = 0.9 * p.alpha;
-        ctx.strokeStyle = p === selected ? '#fde047' : 'rgba(255,255,255,0.7)';
-        ctx.lineWidth = 1 / cam.s;
-        ctx.beginPath();
-        ctx.ellipse(p.x, p.y + 1, 8, 3, 0, 0, Math.PI * 2);
-        ctx.stroke();
+      placeCamera();
+      cutaway();
+      for (const s of gl.screens) {
+        const p = s.d.owner;
+        if (!p) continue;
+        const key = screenKey(p, now);
+        if (key === s.key) continue;
+        s.key = key;
+        paintScreen(s.canvas.getContext('2d'), p, key);
+        s.tex.needsUpdate = true;
       }
-      ctx.globalAlpha = 1;
+      for (const p of people.values()) placePerson(p, now);
+      gl.renderer.render(gl.scene, gl.camera);
+      drawOverlay(now);
+    }
+
+    function drawOverlay(now) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, el.canvas.width, el.canvas.height);
+      ctx.imageSmoothingEnabled = false;
+      const k = stretch();
+      for (const p of people.values()) {
+        if (!p.visible || !p.room || !(p.bubble || p.stuck)) continue;
+        const top = (p.seated ? 27 : 32) * k + liftOf(p) + 3;
+        const s = project(p.room.ox + p.x, top, p.room.oy + p.y);
+        if (s.behind) continue;
+        const z = Math.max(1, s.k);
+        ctx.setTransform(z * dpr, 0, 0, z * dpr, (s.x + 7 * z) * dpr, s.y * dpr);
+        drawBubble(ctx, p.stuck && p.bubble !== '!' ? 'stuck' : p.bubble, now);
+      }
+      drawLabels(now);
     }
 
     function drawLabels(now) {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.textBaseline = 'middle';
-      const fs = clamp(cam.s * 9, 11, 20);
+      const fs = clamp(scale() * 9, 11, 20);
       for (const r of rooms) {
-        const p = toScreen(r.ox, r.oy - 4);
+        // Over the far side of the room, as the camera sees it.
+        let top = null;
+        let sumX = 0;
+        let n = 0;
+        for (const [x, z] of [
+          [r.ox, r.oy + 3 * T],
+          [r.ox + r.W * T, r.oy + 3 * T],
+          [r.ox, r.oy + r.H * T],
+          [r.ox + r.W * T, r.oy + r.H * T],
+        ]) {
+          const s = project(x, WALL_H + 6, z);
+          if (s.behind) continue;
+          sumX += s.x;
+          n++;
+          if (!top || s.y < top.y) top = s;
+        }
+        if (!top) continue;
         const present = r.agents.filter((a) => a.status !== 'away').length;
         const calling = r.agents.some((a) => a.visible && a.status === 'calling');
         const sub = t('map.inOffice', { n: present, total: r.agents.length });
@@ -643,32 +1240,35 @@ MiniOffice.extension((ext) => {
         const sw = ctx.measureText(sub).width;
         const w = tw + sw + fs * 2.4 + (calling ? fs * 0.9 : 0);
         const h = fs * 1.7;
+        const x = sumX / n - w / 2;
+        const y = top.y;
         ctx.fillStyle = 'rgba(23, 26, 34, 0.82)';
-        roundRect(p.x, p.y - h - 4, w, h, 6);
+        roundRect(x, y - h - 4, w, h, 6);
         ctx.fill();
         ctx.fillStyle = r.theme.wall;
-        ctx.fillRect(p.x + fs * 0.5, p.y - h / 2 - 4 - fs * 0.3, fs * 0.6, fs * 0.6);
+        ctx.fillRect(x + fs * 0.5, y - h / 2 - 4 - fs * 0.3, fs * 0.6, fs * 0.6);
         ctx.font = `650 ${fs}px system-ui, -apple-system, sans-serif`;
         ctx.fillStyle = '#eef0f5';
-        ctx.fillText(r.name, p.x + fs * 1.4, p.y - h / 2 - 4);
+        ctx.fillText(r.name, x + fs * 1.4, y - h / 2 - 4);
         ctx.font = `500 ${fs * 0.72}px system-ui, -apple-system, sans-serif`;
         ctx.fillStyle = '#9aa1b2';
-        ctx.fillText(sub, p.x + fs * 1.4 + tw + fs * 0.5, p.y - h / 2 - 4);
+        ctx.fillText(sub, x + fs * 1.4 + tw + fs * 0.5, y - h / 2 - 4);
         if (calling) {
           ctx.fillStyle = `rgba(250, 204, 21, ${0.6 + 0.4 * Math.sin(now * 6)})`;
           ctx.beginPath();
-          ctx.arc(p.x + tw + sw + fs * 2.4 + fs * 0.25, p.y - h / 2 - 4, fs * 0.28, 0, Math.PI * 2);
+          ctx.arc(x + tw + sw + fs * 2.4 + fs * 0.25, y - h / 2 - 4, fs * 0.28, 0, Math.PI * 2);
           ctx.fill();
         }
       }
-      // nome dos funcionários quando o zoom permite, ou no hover
-      const showAll = cam.s >= 2.6;
-      ctx.font = `600 ${clamp(cam.s * 3.2, 10, 13)}px system-ui, -apple-system, sans-serif`;
+      // Names under the people when the zoom allows it, or on hover.
+      const showAll = scale() >= 2.6;
+      ctx.font = `600 ${clamp(scale() * 3.2, 10, 13)}px system-ui, -apple-system, sans-serif`;
       ctx.textAlign = 'center';
       for (const p of people.values()) {
         if (!p.visible || !p.room) continue;
         if (!showAll && p !== hovered && p !== selected) continue;
-        const s = toScreen(p.room.ox + p.x, p.room.oy + p.y + 4);
+        const s = project(p.room.ox + p.x, 0, p.room.oy + p.y + 4);
+        if (s.behind) continue;
         const w = ctx.measureText(p.name).width + 12;
         ctx.globalAlpha = p.alpha;
         ctx.fillStyle = 'rgba(17, 19, 26, 0.78)';
@@ -693,74 +1293,119 @@ MiniOffice.extension((ext) => {
       ctx.closePath();
     }
 
-    // ---------- interação ----------
-    // Coordenadas do mouse relativas ao canvas (ele não ocupa a janela toda).
+    // ---------- input ----------
+    // Mouse position relative to the canvas (it doesnt fill the window).
     function local(e) {
       const b = el.canvas.getBoundingClientRect();
       return { x: e.clientX - b.left, y: e.clientY - b.top };
     }
 
+    // The person under a screen point: a ray through the sprites, skipping their clear pixels.
     function personAt(sx, sy) {
-      const w = toWorld(sx, sy);
-      let best = null;
-      for (const p of people.values()) {
-        if (!p.visible || !p.room) continue;
-        const lx = w.x - p.room.ox;
-        const ly = w.y - p.room.oy;
-        const top = p.seated ? 26 : 31;
-        if (lx >= p.x - 8 && lx <= p.x + 8 && ly >= p.y - top && ly <= p.y + 2 && (!best || p.y > best.y)) best = p;
+      if (!gl) return null;
+      placeCamera();
+      gl.raycaster.setFromCamera(new THREE.Vector2((sx / vw) * 2 - 1, -(sy / vh) * 2 + 1), gl.camera);
+      const meshes = [];
+      for (const p of people.values()) if (p.gl?.sprite.visible) meshes.push(p.gl.sprite);
+      for (const hit of gl.raycaster.intersectObjects(meshes, false)) {
+        const p = hit.object.userData.person;
+        const sp = p.gl.sp;
+        if (!sp || !hit.uv) continue;
+        const cx = clamp(Math.floor(hit.uv.x * sp.w), 0, sp.w - 1);
+        const cy = clamp(Math.floor((1 - hit.uv.y) * sp.h), 0, sp.h - 1);
+        if (sp.data[(cy * sp.w + cx) * 4 + 3] > 100) return p;
       }
-      return best;
+      return null;
     }
 
     function roomAt(sx, sy) {
-      const w = toWorld(sx, sy);
-      return rooms.find((r) => w.x >= r.ox && w.x <= r.ox + r.W * T && w.y >= r.oy - 40 && w.y <= r.oy + r.H * T);
+      const g = groundAt(sx, sy);
+      if (!g) return null;
+      return rooms.find((r) => g.x >= r.ox && g.x <= r.ox + r.W * T && g.z >= r.oy && g.z <= r.oy + r.H * T + WALL_T);
+    }
+
+    function stopFollowing() {
+      target = null;
+      if (follow) {
+        follow = null;
+        updateFollowBtn();
+      }
+    }
+
+    // Q and E turn a quarter around the point the camera looks at.
+    function turn(dir) {
+      const from = target?.yaw ?? cam.yaw;
+      const q = Math.PI / 2;
+      const snapped = Math.round(from / q) * q;
+      // On a quarter already: the next one. In between (after a drag): the nearest that way.
+      let yaw;
+      if (Math.abs(snapped - from) < 0.05) yaw = snapped + dir * q;
+      else yaw = (dir > 0 ? Math.ceil(from / q) : Math.floor(from / q)) * q;
+      target = { ...(target || {}), yaw };
+    }
+
+    function zoomBy(f) {
+      const dist = clamp((target?.dist ?? cam.dist) / f, distOf(SCALE_MAX), maxDist());
+      target = { ...(target || {}), dist };
     }
 
     function bindCanvas() {
       const canvas = el.canvas;
-      let drag = null;
+      canvas.addEventListener('contextmenu', (e) => e.preventDefault());
       canvas.addEventListener('pointerdown', (e) => {
+        if (!gl) return;
         const m = local(e);
-        drag = { x: m.x, y: m.y, cx: cam.x, cy: cam.y, moved: false };
+        const rotate = e.button === 2 || (e.button === 0 && e.shiftKey);
+        if (!rotate && e.button !== 0) return;
+        drag = { x: m.x, y: m.y, rotate, moved: false, g0: rotate ? null : groundAt(m.x, m.y), yaw: cam.yaw, pitch: cam.pitch };
         canvas.setPointerCapture(e.pointerId);
       });
       canvas.addEventListener('pointermove', (e) => {
+        if (!gl) return;
         const m = local(e);
         if (drag) {
           const dx = m.x - drag.x;
           const dy = m.y - drag.y;
-          if (Math.hypot(dx, dy) > 4) {
+          if (!drag.moved && Math.hypot(dx, dy) > 4) {
             drag.moved = true;
-            canvas.classList.add('dragging');
-            target = null;
-            follow = null;
-            updateFollowBtn();
+            canvas.classList.add(drag.rotate ? 'rotating' : 'dragging');
+            stopFollowing();
           }
-          if (drag.moved) {
-            cam.x = drag.cx - dx / cam.s;
-            cam.y = drag.cy - dy / cam.s;
+          if (!drag.moved) return;
+          if (drag.rotate) {
+            cam.yaw = drag.yaw - dx * 0.008;
+            cam.pitch = clamp(drag.pitch + dy * 0.005, PITCH_MIN, PITCH_MAX);
+          } else if (drag.g0) {
+            const g = groundAt(m.x, m.y);
+            if (g) {
+              cam.x += drag.g0.x - g.x;
+              cam.z += drag.g0.z - g.z;
+            }
           }
+          needDraw = true;
           return;
         }
-        hovered = personAt(m.x, m.y);
+        const p = personAt(m.x, m.y);
+        if (p !== hovered) {
+          hovered = p;
+          needDraw = true;
+        }
         canvas.classList.toggle('pointing', !!hovered);
       });
       canvas.addEventListener('pointerleave', () => {
         hovered = null;
+        needDraw = true;
       });
       canvas.addEventListener('pointerup', (e) => {
-        canvas.classList.remove('dragging');
-        if (drag && !drag.moved) {
+        canvas.classList.remove('dragging', 'rotating');
+        if (drag && !drag.moved && !drag.rotate) {
           const m = local(e);
           const p = personAt(m.x, m.y);
           if (p) select(p);
           else {
             const r = roomAt(m.x, m.y);
-            if (r && cam.s < fitRoom(r).s * 0.8) {
-              target = fitRoom(r);
-            } else select(null);
+            if (r && cam.dist > fitRoom(r).dist * 1.25) target = fitRoom(r);
+            else select(null);
           }
         }
         drag = null;
@@ -769,38 +1414,50 @@ MiniOffice.extension((ext) => {
         const m = local(e);
         const p = personAt(m.x, m.y);
         if (p) return opts.onOpen(p.id);
-        const w = toWorld(m.x, m.y);
-        target = { x: w.x, y: w.y, s: clamp(cam.s * 2, 0.4, 8) };
+        const g = groundAt(m.x, m.y);
+        if (g) target = { x: g.x, z: g.z, dist: clamp(cam.dist / 2, distOf(SCALE_MAX), maxDist()) };
       });
       canvas.addEventListener(
         'wheel',
         (e) => {
           e.preventDefault();
-          target = null;
+          if (!gl) return;
+          if (target) {
+            for (const key of ['x', 'z', 'dist']) if (target[key] !== undefined) cam[key] = target[key];
+            target = target.yaw !== undefined || target.pitch !== undefined ? { yaw: target.yaw, pitch: target.pitch } : null;
+          }
+          if (follow) stopFollowing();
           const m = local(e);
-          const before = toWorld(m.x, m.y);
-          const factor = Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0018));
-          cam.s = clamp(cam.s * factor, fitAll().s * 0.7, 8);
-          const after = toWorld(m.x, m.y);
-          cam.x += before.x - after.x;
-          cam.y += before.y - after.y;
+          const before = groundAt(m.x, m.y);
+          cam.dist = clamp(cam.dist / Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0018)), distOf(SCALE_MAX), maxDist());
+          const after = groundAt(m.x, m.y);
+          if (before && after) {
+            cam.x += before.x - after.x;
+            cam.z += before.z - after.z;
+          }
+          needDraw = true;
         },
         { passive: false },
       );
       el.root.addEventListener('keydown', (e) => {
         if (e.target.closest('button') && (e.key === 'Enter' || e.key === ' ')) return;
-        if (e.key === '0') goAll();
-        else if (e.key === '+' || e.key === '=') target = { x: cam.x, y: cam.y, s: clamp(cam.s * 1.5, 0.4, 8) };
-        else if (e.key === '-') target = { x: cam.x, y: cam.y, s: clamp(cam.s / 1.5, fitAll().s * 0.7, 8) };
+        if (e.metaKey || e.ctrlKey || e.altKey) return;
+        const key = e.key.toLowerCase();
+        if (key === '0') goAll();
+        else if (key === '+' || key === '=') zoomBy(1.5);
+        else if (key === '-') zoomBy(1 / 1.5);
+        else if (key === 'q') turn(-1);
+        else if (key === 'e') turn(1);
         else return;
         e.preventDefault();
         e.stopPropagation();
       });
     }
 
-    // ---------- card e barra ----------
+    // ---------- card and bar ----------
     function select(p) {
       selected = p;
+      needDraw = true;
       if (!p) {
         el.card.hidden = true;
         follow = null;
@@ -826,7 +1483,7 @@ MiniOffice.extension((ext) => {
       el.office.textContent = p.room?.name || '';
       el.dot.style.background = STATUS_COLORS[p.status];
       el.status.textContent = t(`map.status.${p.status}`);
-      // Trabalhando ou chamando: a frase real do app. Livre: o que a animação está fazendo.
+      // Working or calling: the app's real sentence. Free: what the animation is doing.
       let doing;
       if (p.status === 'away') doing = t('map.notIn');
       else if (p.status === 'idle') doing = p.doing || p.live;
@@ -843,8 +1500,9 @@ MiniOffice.extension((ext) => {
       el.follow.textContent = t(on ? 'map.following' : 'map.follow');
     }
 
-    function updateNone() {
-      el.none.hidden = rooms.length > 0;
+    function updateNone(text) {
+      el.none.textContent = text || t('map.none');
+      el.none.hidden = !text && rooms.length > 0;
     }
 
     function goAll() {
@@ -873,6 +1531,7 @@ MiniOffice.extension((ext) => {
     // ---------- API ----------
     function init(o) {
       opts = o;
+      THREE = o.THREE;
       const root = o.root;
       el = {
         root,
@@ -899,7 +1558,7 @@ MiniOffice.extension((ext) => {
       root.querySelector('.om-fit').addEventListener('click', goAll);
       root.querySelector('.om-card-close').addEventListener('click', () => select(null));
       root.querySelector('.om-open').addEventListener('click', () => selected && opts.onOpen(selected.id));
-      // Pedido de aprovação: responde dali mesmo, sem abrir a conversa.
+      // Approval request: answer it right there, without opening the conversation.
       const answer = async (allow) => {
         if (!selected || !opts.onAnswer) return;
         el.allow.disabled = el.deny.disabled = true;
@@ -920,17 +1579,24 @@ MiniOffice.extension((ext) => {
       });
     }
 
-    // focusKey: escritório para centralizar (a câmera sai da vista geral e chega nele).
+    // focusKey: office to center on (the camera leaves the overview and gets to it).
     function open(focusKey) {
       if (isOpen) return focusRoom(focusKey);
+      try {
+        createGl(el.root);
+      } catch (err) {
+        console.warn('[office-map] WebGL', err);
+        updateNone(t('map.noGl'));
+        return;
+      }
       isOpen = true;
       el.root.classList.remove('hidden');
       resize();
-      staticLayer = null;
       dirty = true;
-      const wasEmpty = !layoutSig;
+      cam.yaw = 0;
+      cam.pitch = PITCH_START;
       sync();
-      if (!wasEmpty) Object.assign(cam, fitAll());
+      Object.assign(cam, fitAll());
       focusRoom(focusKey);
       updateFollowBtn();
       last = performance.now() / 1000;
@@ -947,37 +1613,37 @@ MiniOffice.extension((ext) => {
       updateFollowBtn();
     }
 
-    // Clique no funcionário na lista: a câmera desliza até ele. Fora do escritório (não aparece
-    // no mapa), vai até a sala dele.
+    // Clicking the employee on the list: the camera glides to them. Out of the office (not on
+    // the map), it goes to their room.
     function focusPerson(id) {
       if (!isOpen) return;
       const p = people.get(id);
       if (!p?.room) return;
       follow = null;
-      target = p.visible
-        ? { x: p.room.ox + p.x, y: p.room.oy + p.y - 12, s: Math.max(cam.s, 3.5) }
-        : fitRoom(p.room);
+      target = p.visible ? { x: p.room.ox + p.x, z: p.room.oy + p.y, dist: Math.min(cam.dist, distOf(3.5)) } : fitRoom(p.room);
       updateFollowBtn();
     }
 
     function close() {
+      if (raf) cancelAnimationFrame(raf);
+      raf = 0;
+      disposeGl();
       if (!isOpen) return;
       isOpen = false;
       el.root.classList.add('hidden');
-      if (raf) cancelAnimationFrame(raf);
-      raf = 0;
       hovered = null;
       follow = null;
       target = null;
+      drag = null;
       opts.onToggle?.(false);
     }
 
-    // O app avisa que algo mudou (status, aparência, escritório): relê no próximo quadro.
+    // The app says something changed (status, look, office): read it again on the next frame.
     function refresh() {
       dirty = true;
     }
 
-    // Textos fixos da tela, quando o idioma muda.
+    // Fixed texts of the screen, when the language changes.
     function relabel() {
       if (!opts) return;
       updateFollowBtn();
@@ -995,10 +1661,32 @@ MiniOffice.extension((ext) => {
     return { init, open, close, focusPerson, refresh, relabel, escape, isOpen: () => isOpen };
   })();
 
+  // ---------- three.js ----------
+  // vendor/three.min.js is three.js built as a plain script (see vendor/README.md): the page
+  // cannot import packages, so it loads next to renderer.js and sets window.MiniOfficeThree.
+  let threeLoad = null;
+  function loadThree() {
+    if (window.MiniOfficeThree) return Promise.resolve(window.MiniOfficeThree);
+    threeLoad ||= new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = new URL('vendor/three.min.js', SCRIPT_SRC).href;
+      script.dataset.officeMap = '';
+      script.onload = () => (window.MiniOfficeThree ? resolve(window.MiniOfficeThree) : reject(new Error('three.js is empty')));
+      script.onerror = () => {
+        threeLoad = null;
+        script.remove();
+        reject(new Error('three.js did not load'));
+      };
+      document.head.append(script);
+    });
+    return threeLoad;
+  }
+
   // ---------- Screen ----------
 
   const t = ext.t;
   let focusKey = null; // office to center on when the screen opens
+  let shown = 0; // the screen built last (a repaint builds it again)
 
   const getRooms = () =>
     ext.offices.list().map((office) => ({
@@ -1063,6 +1751,7 @@ MiniOffice.extension((ext) => {
     appText('.om-deny', 'approve.deny');
     text('.om-open', 'map.open');
     root.querySelector('.om-card-close').setAttribute('aria-label', t('map.closeCard'));
+    root.querySelector('.om-canvas').setAttribute('aria-label', t('map.title'));
     return root;
   }
 
@@ -1072,21 +1761,36 @@ MiniOffice.extension((ext) => {
       Engine.close(); // a repaint (language) builds the screen again
       const root = markup();
       body.append(root);
-      Engine.init({
-        root,
-        t,
-        getRooms,
-        onOpen: (id) => ext.agents.open(id), // the conversation takes the main stage
-        onAnswer: (id, allow) => ext.agents.answer(id, allow),
-      });
-      requestAnimationFrame(() => {
-        Engine.open(focusKey);
-        focusKey = null;
-      });
+      const id = ++shown;
+      loadThree().then(
+        (THREE) => {
+          if (id !== shown || !root.isConnected) return;
+          Engine.init({
+            root,
+            t,
+            THREE,
+            getRooms,
+            onOpen: (agentId) => ext.agents.open(agentId), // the conversation takes the main stage
+            onAnswer: (agentId, allow) => ext.agents.answer(agentId, allow),
+          });
+          requestAnimationFrame(() => {
+            if (id !== shown || !root.isConnected) return;
+            Engine.open(focusKey);
+            focusKey = null;
+          });
+        },
+        (err) => {
+          console.warn('[office-map]', err);
+          const none = root.querySelector('.om-none');
+          none.textContent = t('map.noGl');
+          none.hidden = false;
+        },
+      );
     },
     keep: () => Engine.isOpen(), // the map draws itself; app changes go through refresh()
     escape: () => Engine.escape(),
     leave() {
+      shown++;
       Engine.close();
     },
   });
@@ -1094,7 +1798,10 @@ MiniOffice.extension((ext) => {
   // Opens the map, centered on an office if given (the office panel's room).
   function openMap(cwd) {
     if (ext.view.isOpen()) {
-      if (cwd) Engine.open(cwd);
+      if (cwd) {
+        if (Engine.isOpen()) Engine.open(cwd);
+        else focusKey = cwd;
+      }
       return;
     }
     focusKey = cwd || null;
@@ -1104,4 +1811,10 @@ MiniOffice.extension((ext) => {
   ext.offices.setRoomAction(openMap);
   ext.palette.add(() => [{ icon: '🗺', label: ext.t('palette.map'), run: () => (ext.view.isOpen() ? ext.view.close() : openMap()) }]);
   ext.agents.onChange(() => Engine.refresh());
+
+  return () => {
+    Engine.close();
+    document.querySelector('script[data-office-map]')?.remove();
+    delete window.MiniOfficeThree;
+  };
 });
