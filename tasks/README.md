@@ -12,10 +12,11 @@ review** and **Done**.
   click opens it.
 - In an agent's row, **Start task** hands the card to that agent as a request from you. If the
   agent is out of the office, the app starts it first.
-- The card follows the work: starting it moves it to In progress, and when the agent finishes it
-  goes to Ready to review. You move it to Done. The agent's work only moves a card forward and only
-  while it is in that agent's row: a card you put back in To do, in Ready to review or with
-  someone else stays where you put it, even if the agent is still working.
+- The card follows the work: starting it moves it to In progress. It goes to Ready to review when
+  the agent moves it there (`move_task`) or you do, and you move it to Done. The end of the
+  agent's reply doesn't move it: an agent also stops to wait for a test running in the background,
+  or only to say it noted a new task. The card then shows **Answered**. The agent's work only moves
+  a card from To do to In progress, and only while it is in that agent's row.
 - Click a person's name to close or open their row. **Filter by person** shows only the rows you
   pick.
 - Each agent's row says what the agent is doing now: working, free, needs you or out of the
@@ -53,8 +54,8 @@ shows **Stopped** instead of working forever.
 
 ## Settings (⚙ on the board)
 
-- **Automatic queue**: whoever is in the office and free takes the next card of their To do, top
-  to bottom.
+- **Automatic queue**: whoever is in the office and free, with nothing in In progress, takes the
+  next card of their To do, top to bottom.
 
 ## For the agents
 

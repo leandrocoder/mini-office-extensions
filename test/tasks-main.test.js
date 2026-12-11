@@ -1,5 +1,6 @@
 // The Tasks extension's main part with a fake app: runs, agents moving cards, the log, restore.
 const test = require('node:test');
+const { mock } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
@@ -9,6 +10,7 @@ const { activate } = require('../tasks/main');
 const CWD = '/work/office';
 
 function fakeApp({ dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tasks-main-')), agents = [{ id: 'a1', name: 'Ana', cwd: CWD }, { id: 'b2', name: 'Bia', cwd: CWD }] } = {}) {
+  const deliveries = [];
   const handlers = {};
   const tools = {};
   const listeners = {};
@@ -24,7 +26,10 @@ function fakeApp({ dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tasks-main-'
       get: (id) => agents.find((a) => a.id === id) || null,
       state: () => ({ running: true, ready: true, free: true }),
       setTask: () => {},
-      deliver: async () => ({ error: null }),
+      deliver: async (id, message) => {
+        deliveries.push({ id, message });
+        return { error: null };
+      },
       onDelegate: () => {},
       lastReply: () => '',
     },
@@ -47,7 +52,7 @@ function fakeApp({ dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tasks-main-'
   const run = (agentId, cardId, state) => listeners.run({ owner: 'tasks', agentId, meta: { cwd: CWD, cardId }, state });
   const card = (id) => call('list', CWD).find((c) => c.id === id);
   const stop = () => disposers.forEach((fn) => fn());
-  return { call, tool, run, card, stop, dataDir, agents };
+  return { call, tool, run, card, stop, dataDir, agents, deliveries };
 }
 
 const add = (app, title, column = 'todo', stage) => app.call('add', CWD, title, { column, stage }).find((c) => c.title === title);
@@ -82,11 +87,14 @@ test('an agent run moves its card forward only, and only in its own row', async 
     app.run('a1', e.id, 'running');
     assert.equal(app.card(e.id).stage, 'review');
 
-    // The normal way: In progress, then the run ends in Ready to review.
+    // The reply ends (the agent waits for a job, or only noted the task): it stays In progress
+    // until the agent or you move it to Ready to review.
     const f = add(app, 'Tests', 'a1');
     await app.call('start', CWD, f.id);
     app.run('a1', f.id, 'running');
     app.run('a1', f.id, 'review');
+    assert.equal(app.card(f.id).stage, 'in_progress');
+    app.tool('move_task', 'a1', { card_id: f.id, status: 'review' });
     assert.equal(app.card(f.id).stage, 'review');
   } finally {
     app.stop();
@@ -175,5 +183,33 @@ test('cards and settings left from the old Jira integration become plain', () =>
     assert.equal(app.card(c.id).title, 'Renamed');
   } finally {
     app.stop();
+  }
+});
+
+test('the automatic queue waits until nothing of the agent is In progress', async () => {
+  mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
+  const app = fakeApp();
+  const flush = () => new Promise((r) => setImmediate(r));
+  try {
+    app.call('setOfficeSettings', CWD, { autoQueue: true });
+    const a = add(app, 'First', 'a1');
+    const b = add(app, 'Second', 'a1');
+    mock.timers.tick(15000);
+    await flush();
+    assert.deepEqual(app.deliveries.map((d) => d.message), ['First']);
+    app.run('a1', a.id, 'running');
+    app.run('a1', a.id, 'review'); // the reply ended, the card is still In progress
+    mock.timers.tick(15000);
+    await flush();
+    assert.equal(app.deliveries.length, 1);
+    assert.equal(app.card(a.id).stage, 'in_progress');
+    app.tool('move_task', 'a1', { card_id: a.id, status: 'review' });
+    mock.timers.tick(15000);
+    await flush();
+    assert.deepEqual(app.deliveries.map((d) => d.message), ['First', 'Second']);
+    assert.equal(app.card(b.id).stage, 'in_progress');
+  } finally {
+    app.stop();
+    mock.timers.reset();
   }
 });

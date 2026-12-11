@@ -17,9 +17,7 @@ const isOwnerColumn = (column) => !!column && column !== 'todo' && column !== 'd
 function statusOf(card) {
   if (!isOwnerColumn(card.column)) return card.column === 'done' ? 'done' : 'backlog';
   if (STAGES.includes(card.stage)) return card.stage;
-  const run = card.run?.state;
-  if (run === 'review') return 'review';
-  if (run || card.startedAt) return 'in_progress';
+  if (card.run || card.startedAt) return 'in_progress';
   return 'todo';
 }
 
@@ -30,18 +28,16 @@ function ownerOf(card) {
   return card.column;
 }
 
-// The stage a run of agentId puts the card in, or null for no change. A run only moves a card
-// forward (To do -> In progress -> Ready to review) and only while the card is in that agent's
-// row: a card you or the agent already put somewhere else stays there, even if the run is still
-// going or ends later. Recurring and triggered cards run again and again, so they stay where you
-// put them. Anything else (stopped, failed): no change.
+// The stage a run of agentId puts the card in, or null for no change. A delivered card goes from
+// To do to In progress, only while it is in that agent's row. The end of the agent's reply does
+// not move it: an agent also stops to wait for a job in the background or just to say it noted a
+// new task, so only the agent (move_task) or you put a card in Ready to review. Recurring and
+// triggered cards run again and again, so they stay where you put them.
 const BUSY = new Set(['queued', 'running', 'waiting']);
 function stageForRun(card, state, agentId) {
   if (!isOwnerColumn(card.column) || card.column === 'me' || card.recurrence || card.trigger) return null;
   if (agentId && card.column !== agentId) return null;
-  const now = statusOf(card);
-  if (BUSY.has(state)) return now === 'todo' ? 'in_progress' : null;
-  if (state === 'review') return now === 'todo' || now === 'in_progress' ? 'review' : null;
+  if (BUSY.has(state)) return statusOf(card) === 'todo' ? 'in_progress' : null;
   return null;
 }
 

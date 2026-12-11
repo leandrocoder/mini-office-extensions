@@ -4,8 +4,9 @@
 // - Cards: add, rename, details, move (drag), delete, start (hand it to the agent of its row).
 //   Where a card sits (Backlog, or a person's To do / In progress / Ready to review / Done) is
 //   explained in stages.js.
-// - Runs: a started card follows the agent (queued, running, waiting for you, done) through the
-//   app's run events, and moves to In progress and then Ready to review by itself. A task one
+// - Runs: a started card follows the agent (queued, running, waiting for you, answered) through
+//   the app's run events and moves to In progress by itself. It goes to Ready to review when the
+//   agent moves it (move_task) or you do: the end of a reply is not the end of the task. A task one
 //   agent passes to another (send_task) shows as a card too.
 // - Recurring cards (recurrence.js), GitHub triggers (triggers.js), hand-offs ("then to Ana,
 //   then to me") and the automatic queue per office.
@@ -612,10 +613,12 @@ function activate(ctx) {
   }
 
   // Automatic queue: in an office with it on, whoever is in the office and free takes the next
-  // card of their To do (top to bottom). Recurring and triggered cards have their own schedule.
+  // card of their To do (top to bottom), once nothing of theirs is In progress. Recurring and
+  // triggered cards have their own schedule.
   function nextQueued(cwd, agent) {
     const mine = cardsOf(cwd).filter((c) => c.column === agent.id);
-    if (mine.some((c) => startingCards.has(c.id) || c.handoffNote || BUSY_RUN.has(c.run?.state))) return null;
+    const busy = (c) => startingCards.has(c.id) || c.handoffNote || BUSY_RUN.has(c.run?.state) || (statusOf(c) === 'in_progress' && !c.recurrence && !c.trigger);
+    if (mine.some(busy)) return null;
     return mine.find((c) => statusOf(c) === 'todo' && !c.startedAt && !c.recurrence && !c.trigger) || null;
   }
 
@@ -837,7 +840,7 @@ function activate(ctx) {
   ctx.mcp.tool({
     name: 'move_task',
     description:
-      "Move a card on your office's task board, to the end of its new place. status: \"backlog\" (nobody has it), \"todo\", \"in_progress\", \"review\" (ready for the user to review) or \"done\". assignee: \"me\" (the user) or an agent id from list_tasks; leave it out to keep the card with whoever has it now (a card in the Backlog needs one). Moving does not start the task, the user starts it from the board; a started card goes to In progress and then to Ready to review by itself when the agent finishes. Workflow for your own cards: move a card to \"in_progress\" when you start working on it (it shows as what you are doing now), and to \"review\" as soon as it is finished, before starting the next one. Keep only the card you are working on now in In progress. You can't mark a card as done: \"done\" from you puts it in Ready to review, and the user moves it to Done after checking it. Never delete a card to tidy up the board; the user decides what leaves it.",
+      "Move a card on your office's task board, to the end of its new place. status: \"backlog\" (nobody has it), \"todo\", \"in_progress\", \"review\" (ready for the user to review) or \"done\". assignee: \"me\" (the user) or an agent id from list_tasks; leave it out to keep the card with whoever has it now (a card in the Backlog needs one). Moving does not start the task, the user starts it from the board; a started card goes to In progress by itself, and stays there until it is moved to \"review\" (ending a reply doesnt move it). Workflow for your own cards: move a card to \"in_progress\" when you start working on it (it shows as what you are doing now), and to \"review\" as soon as it is really finished (not while a test or job still runs), before starting the next one. With the office's automatic queue on, you get the next card of your To do only after your In progress is empty. Keep only the card you are working on now in In progress. You can't mark a card as done: \"done\" from you puts it in Ready to review, and the user moves it to Done after checking it. Never delete a card to tidy up the board; the user decides what leaves it.",
     inputSchema: {
       type: 'object',
       properties: {
