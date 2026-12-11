@@ -1568,6 +1568,7 @@ MiniOffice.extension((ext) => {
         if (!selected || !opts.onAnswer) return;
         el.allow.disabled = el.deny.disabled = true;
         const error = await opts.onAnswer(selected.id, allow);
+        if (!isOpen) return; // the map closed meanwhile
         el.allow.disabled = el.deny.disabled = false;
         el.answerMsg.textContent = error || (allow ? '' : ext.appT('approve.denied'));
         el.answerMsg.hidden = !el.answerMsg.textContent;
@@ -1587,6 +1588,7 @@ MiniOffice.extension((ext) => {
     // focusKey: office to center on (the camera leaves the overview and gets to it).
     function open(focusKey) {
       if (isOpen) return focusRoom(focusKey);
+      if (!opts) return; // closed: render() builds the screen (init) before opening it
       try {
         createGl(el.root);
       } catch (err) {
@@ -1629,18 +1631,32 @@ MiniOffice.extension((ext) => {
       updateFollowBtn();
     }
 
+    // Closing frees everything: no frame is scheduled, the WebGL context and the scene go, the
+    // overlay canvas gives back its pixels, and the people's state is dropped (the next open
+    // seats everyone again). Nothing of the map runs or stays in memory while it is closed.
     function close() {
       if (raf) cancelAnimationFrame(raf);
       raf = 0;
       disposeGl();
-      if (!isOpen) return;
-      isOpen = false;
-      el.root.classList.add('hidden');
+      for (const p of people.values()) dropPersonGl(p);
+      people.clear();
+      rooms = [];
+      layoutSig = '';
       hovered = null;
+      selected = null;
       follow = null;
       target = null;
       drag = null;
-      opts.onToggle?.(false);
+      const was = isOpen;
+      isOpen = false;
+      if (el.canvas) el.canvas.width = el.canvas.height = 0;
+      el = {};
+      ctx = null;
+      const o = opts;
+      opts = null;
+      THREE = null; // let the library go (the screen loads it again)
+      toCam = null;
+      if (was) o?.onToggle?.(false);
     }
 
     // The app says something changed (status, look, office): read it again on the next frame.
@@ -1670,6 +1686,15 @@ MiniOffice.extension((ext) => {
   // vendor/three.min.js is three.js built as a plain script (see vendor/README.md): the page
   // cannot import packages, so it loads next to renderer.js and sets window.MiniOfficeThree.
   let threeLoad = null;
+  // Takes three.js out of the page (the map screen left): the script and its global go, so the
+  // library itself can be freed. The next open loads it again.
+  function unloadThree() {
+    threeLoad = null;
+    document.querySelector('script[data-office-map]')?.remove();
+    // The bundle declares it with var, which delete cannot remove: clear it instead.
+    window.MiniOfficeThree = undefined;
+    window.__THREE__ = undefined;
+  }
   function loadThree() {
     if (window.MiniOfficeThree) return Promise.resolve(window.MiniOfficeThree);
     threeLoad ||= new Promise((resolve, reject) => {
@@ -1769,7 +1794,10 @@ MiniOffice.extension((ext) => {
       const id = ++shown;
       loadThree().then(
         (THREE) => {
-          if (id !== shown || !root.isConnected) return;
+          if (id !== shown || !root.isConnected) {
+            if (!ext.view.isOpen()) unloadThree(); // it finished loading after the screen left
+            return;
+          }
           Engine.init({
             root,
             t,
@@ -1797,6 +1825,7 @@ MiniOffice.extension((ext) => {
     leave() {
       shown++;
       Engine.close();
+      unloadThree();
     },
   });
 
@@ -1818,8 +1847,8 @@ MiniOffice.extension((ext) => {
   ext.agents.onChange(() => Engine.refresh());
 
   return () => {
+    shown++;
     Engine.close();
-    document.querySelector('script[data-office-map]')?.remove();
-    delete window.MiniOfficeThree;
+    unloadThree();
   };
 });

@@ -1,7 +1,7 @@
 {
   "id": "office-map",
   "name": "Office map",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "author": "Mini Office",
   "description": {
     "en": "All offices in a 3D world you can turn around, live, with the pixel-art employees: who is working, free, calling or away. Click an employee to follow them, answer a permission request or open the conversation.",
