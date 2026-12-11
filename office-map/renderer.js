@@ -916,6 +916,8 @@ MiniOffice.extension((ext) => {
     // Seated sprites sit on the chair (or the sofa), not on the floor.
     const SEAT_Y = 6;
     const liftOf = (p) => (p.seated ? SEAT_Y : 0);
+    const SEAT_PULL = 12; // deeper than a chair or sofa seat
+    let toCam = null; // made once three.js is loaded
 
     function personGl(p) {
       if (p.gl) return p.gl;
@@ -953,6 +955,9 @@ MiniOffice.extension((ext) => {
       m.scale.set(sp.w, sp.h * k, 1);
       const off = sp.w / 2 - sp.ax;
       m.position.set(wx + Math.cos(cam.yaw) * off, liftOf(p) + (sp.ay - sp.h / 2) * k, wz - Math.sin(cam.yaw) * off);
+      // A seated sprite stands inside the seat it is on, which would hide the legs: pull it
+      // toward the camera, along the line of sight, so it lands in the same place on screen.
+      if (p.seated) m.position.addScaledVector((toCam ||= new THREE.Vector3()).copy(gl.camera.position).sub(m.position).normalize(), SEAT_PULL);
       g.shadow.position.set(wx, 0.2, wz);
       g.shadow.scale.set(6.5, 1, 3);
       g.shadow.material.opacity = 0.22 * p.alpha;
