@@ -2,7 +2,8 @@
 
 `renderer.js` runs in the page and cannot import npm packages, so CodeMirror 6 (with its languages),
 marked and DOMPurify come as one plain script: `editor.min.js` sets `window.MiniOfficeCode`, and
-`renderer.js` loads it when the screen opens.
+`renderer.js` loads it when the screen opens. The phone's editor (`phone.js`) uses the same file: `main.js` sends it
+the first time and the phone keeps it, asking again only with its hash.
 
 - `editor-entry.js` lists what goes in. Using something new from these packages in `renderer.js`
   means adding it there and building again.

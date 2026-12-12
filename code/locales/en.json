@@ -51,5 +51,6 @@
   "phone.readOnly": "This file is read-only.",
   "phone.saveFailed": "Could not save the file.",
   "phone.sumOne": "1 repo",
-  "phone.sumMany": "{n} repos"
+  "phone.sumMany": "{n} repos",
+  "phone.loadingEditor": "Loading the editor…"
 }

@@ -143,6 +143,22 @@
   resize: vertical;
 }
 
+/* The CodeMirror editor (phone.js codeEditor): only the box here; inside it CodeMirror styles
+   itself, in a shadow root. */
+.cdp-edit-host.cm {
+  display: block;
+  height: 62vh;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--panel);
+}
+
+.cdp-loading {
+  font-size: 13px;
+  margin: 8px 0;
+}
+
 .cdp-status {
   font-size: 12px;
   min-height: 1em;

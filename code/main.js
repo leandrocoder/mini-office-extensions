@@ -3,12 +3,28 @@
 // office the app knows.
 
 const { scanOffice, listDir, readFile, writeFile, readImage, inside } = require('./files');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
 const { langKey } = require('./langs');
 
 // Colors for the phone, which has no editor: the same grammars as the window's editor, run here
 // and sent as stretches [from, to, class, ...]. Loaded on the first file the phone opens.
 const COLOR_MAX = 1024 * 1024; // bigger files show without colors
 let highlighter = null;
+
+// The editor library for the phone's editor (the same vendor/editor.min.js as the window). The
+// phone keeps it and asks with the hash it has; only a new one is sent again.
+const EDITOR_FILE = path.join(__dirname, 'vendor', 'editor.min.js');
+let editorCache = null; // { mtime, hash, js }
+function editorBundle(have) {
+  const mtime = fs.statSync(EDITOR_FILE).mtimeMs;
+  if (editorCache?.mtime !== mtime) {
+    const js = fs.readFileSync(EDITOR_FILE, 'utf8');
+    editorCache = { mtime, js, hash: crypto.createHash('sha256').update(js).digest('hex').slice(0, 24) };
+  }
+  return have === editorCache.hash ? { hash: editorCache.hash } : { hash: editorCache.hash, js: editorCache.js };
+}
 function colors(rel, text) {
   const key = langKey(rel);
   if (!key || text.length > COLOR_MAX) return null;
@@ -34,9 +50,19 @@ module.exports = {
     // A file for the phone: what read gives, plus the colors of its code.
     ctx.remote.handle('read', async (cwd, rel, { colored } = {}) => {
       const got = await readFile(office(cwd), rel);
-      if (!colored || got?.text == null) return got;
+      if (got?.text == null) return got;
+      const lang = langKey(String(rel));
+      if (!colored) return { ...got, lang };
       // The phone shows the text with \n line ends: the stretches count on that text.
-      return { ...got, colors: colors(String(rel), got.text.replace(/\r\n/g, '\n')) };
+      return { ...got, lang, colors: colors(String(rel), got.text.replace(/\r\n/g, '\n')) };
+    });
+    ctx.remote.handle('editor', (have) => {
+      try {
+        return editorBundle(String(have || ''));
+      } catch (err) {
+        ctx.log('editor bundle', err.message);
+        return { error: 'failed' };
+      }
     });
     ctx.handle('write', (cwd, rel, text, opts) => writeFile(office(cwd), rel, text, opts));
     ctx.handle('image', (cwd, rel) => readImage(office(cwd), rel));

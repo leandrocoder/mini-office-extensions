@@ -51,5 +51,6 @@
   "phone.readOnly": "Este archivo es de solo lectura.",
   "phone.saveFailed": "No se pudo guardar el archivo.",
   "phone.sumOne": "1 repositorio",
-  "phone.sumMany": "{n} repositorios"
+  "phone.sumMany": "{n} repositorios",
+  "phone.loadingEditor": "Cargando el editor…"
 }

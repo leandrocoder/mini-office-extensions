@@ -299,9 +299,197 @@
     return el('div', { class: 'cdp-code' }, el('pre', { class: 'cdp-nums', 'aria-hidden': 'true', text: nums }), el('pre', { class: 'cdp-text' }, pieces));
   }
 
+  // ---------- The editor library ----------
+  // The same CodeMirror as the window (vendor/editor.min.js), sent by main.js the first time and
+  // kept on the phone; later it only checks the hash. Without it the editor is a plain text box.
+
+  const LIB_KEY = 'mini-office-code-editor';
+  let libLoad = null;
+
+  function runScript(code) {
+    return new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
+      s.onload = () => (URL.revokeObjectURL(s.src), s.remove(), resolve());
+      s.onerror = () => (URL.revokeObjectURL(s.src), s.remove(), reject(new Error('editor did not run')));
+      document.head.append(s);
+    });
+  }
+
+  function loadLib(ext) {
+    libLoad ||= (async () => {
+      let kept = null;
+      try {
+        kept = JSON.parse(localStorage.getItem(LIB_KEY) || 'null');
+      } catch {}
+      const got = await ext.call('editor', kept?.hash || '');
+      if (got?.error || !got?.hash) throw new Error('no editor');
+      const js = got.js || (kept?.hash === got.hash ? kept.js : null);
+      if (!js) throw new Error('no editor');
+      if (got.js) {
+        try {
+          localStorage.setItem(LIB_KEY, JSON.stringify({ hash: got.hash, js: got.js }));
+        } catch {
+          localStorage.removeItem(LIB_KEY); // full: it downloads again next time
+        }
+      }
+      await runScript(js);
+      if (!window.MiniOfficeCode) throw new Error('no editor');
+      return window.MiniOfficeCode;
+    })().catch((err) => {
+      libLoad = null;
+      throw err;
+    });
+    return libLoad;
+  }
+
+  function language(cm, key) {
+    const stream = (mode) => cm.StreamLanguage.define(mode);
+    const langs = {
+      js: () => cm.javascript(),
+      jsx: () => cm.javascript({ jsx: true }),
+      ts: () => cm.javascript({ typescript: true }),
+      tsx: () => cm.javascript({ typescript: true, jsx: true }),
+      json: () => cm.json(),
+      css: () => cm.css(),
+      html: () => cm.html(),
+      md: () => cm.markdown(),
+      py: () => cm.python(),
+      xml: () => cm.xml(),
+      yaml: () => cm.yaml(),
+      sql: () => cm.sql(),
+      rust: () => cm.rust(),
+      go: () => cm.go(),
+      java: () => cm.java(),
+      cpp: () => cm.cpp(),
+      php: () => cm.php(),
+      shell: () => stream(cm.shell),
+      ruby: () => stream(cm.ruby),
+      swift: () => stream(cm.swift),
+      toml: () => stream(cm.toml),
+      docker: () => stream(cm.dockerFile),
+      kotlin: () => stream(cm.kotlin),
+      csharp: () => stream(cm.csharp),
+      dart: () => stream(cm.dart),
+      scala: () => stream(cm.scala),
+      lua: () => stream(cm.lua),
+      diff: () => stream(cm.diff),
+      props: () => stream(cm.properties),
+      ps: () => stream(cm.powerShell),
+    };
+    return langs[key] ? langs[key]() : [];
+  }
+
+  // The indent a file uses: tabs when its lines start with one, else 2 or 4 spaces.
+  function indentOf(text) {
+    const lines = text.split('\n', 400);
+    if (lines.filter((l) => l.startsWith('\t')).length > lines.filter((l) => l.startsWith('  ')).length) return '\t';
+    return lines.some((l) => /^ {4}\S/.test(l)) && !lines.some((l) => /^ {2}\S/.test(l)) ? '    ' : '  ';
+  }
+
+  // A CodeMirror editor in `parent`, with the colors of the file view (phone.css) and the same
+  // suggestions as on the computer. Returns { get(), set(text), focus(), destroy() }.
+  //
+  // It lives in a shadow root: the phone page's CSP takes no <style> tags, which is where
+  // CodeMirror puts its CSS on a page, while in a shadow root it uses constructed style sheets,
+  // which the CSP allows. So the theme and the colors go through CodeMirror (EditorView.theme,
+  // HighlightStyle), not phone.css, which does not reach inside.
+  function codeEditor(cm, parent, { text, lang, onChange }) {
+    const t = cm.tags;
+    const colors = cm.HighlightStyle.define([
+      { tag: [t.keyword, t.operatorKeyword, t.modifier, t.controlKeyword], color: '#c792ea' },
+      { tag: [t.string, t.special(t.string), t.regexp], color: '#a5d6a7' },
+      { tag: [t.number, t.bool, t.null, t.atom], color: '#f78c6c' },
+      { tag: [t.comment, t.lineComment, t.blockComment, t.docComment], color: '#6b7280', fontStyle: 'italic' },
+      { tag: [t.function(t.variableName), t.function(t.propertyName)], color: '#82aaff' },
+      { tag: [t.typeName, t.className, t.namespace], color: '#ffcb6b' },
+      { tag: [t.propertyName, t.attributeName], color: '#7fdbca' },
+      { tag: [t.tagName], color: '#f07178' },
+      { tag: [t.operator, t.punctuation, t.separator], color: '#a3a7b1' },
+      { tag: [t.meta, t.annotation, t.processingInstruction], color: '#c3a6ff' },
+      { tag: t.heading, color: '#e8a07f', fontWeight: '700' },
+      { tag: [t.link, t.url], color: '#7fb4ff' },
+      { tag: t.inserted, color: '#8fd6a9' },
+      { tag: [t.deleted, t.invalid], color: '#f07178' },
+    ]);
+    // 16px: iPhone zooms into smaller text fields.
+    const theme = cm.EditorView.theme(
+      {
+        '&': { height: '100%', color: 'var(--text, #e6e8ec)', backgroundColor: 'var(--panel, #1e2024)', fontSize: '16px' },
+        '&.cm-focused': { outline: 'none' },
+        '.cm-scroller': { fontFamily: 'ui-monospace, Menlo, monospace', lineHeight: '1.5' },
+        '.cm-content': { caretColor: 'var(--text, #e6e8ec)' },
+        '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--text, #e6e8ec)' },
+        '.cm-gutters': { color: 'var(--muted, #7d828d)', backgroundColor: 'var(--panel, #1e2024)', border: 'none' },
+        '.cm-activeLine': { backgroundColor: '#ffffff08' },
+        '.cm-activeLineGutter': { backgroundColor: 'transparent', color: 'var(--text, #e6e8ec)' },
+        '&.cm-focused .cm-matchingBracket': { backgroundColor: '#ffffff1f', outline: '1px solid #ffffff30' },
+        '.cm-tooltip': { color: 'var(--text, #e6e8ec)', backgroundColor: '#1e2024', border: '1px solid var(--border, #33363d)', borderRadius: '8px' },
+        '.cm-tooltip.cm-tooltip-autocomplete > ul': { fontFamily: 'ui-monospace, Menlo, monospace', fontSize: '15px', maxHeight: '12em' },
+        '.cm-tooltip.cm-tooltip-autocomplete > ul > li': { padding: '6px 10px' },
+        '.cm-tooltip-autocomplete ul li[aria-selected]': { backgroundColor: '#3a4a6b', color: '#e6e8ec' },
+        '.cm-completionMatchedText': { textDecoration: 'none', color: '#e8a07f' },
+      },
+      { dark: true },
+    );
+    // The words of the file as suggestions in code, without a type so a name the language
+    // suggests too shows once (like renderer.js). None in Markdown and plain text.
+    const words = (context) => {
+      const found = cm.completeAnyWord(context);
+      return found && { ...found, options: found.options.map((o) => ({ label: o.label })) };
+    };
+    const shadow = parent.shadowRoot || parent.attachShadow({ mode: 'open' });
+    const view = new cm.EditorView({
+      root: shadow,
+      parent: shadow,
+      state: cm.EditorState.create({
+        doc: text,
+        extensions: [
+          cm.lineNumbers(),
+          cm.highlightActiveLine(),
+          cm.highlightActiveLineGutter(),
+          cm.history(),
+          cm.indentOnInput(),
+          cm.syntaxHighlighting(colors),
+          cm.bracketMatching(),
+          cm.closeBrackets(),
+          cm.autocompletion({ maxRenderedOptions: 30 }),
+          cm.keymap.of([{ key: 'Tab', run: cm.acceptCompletion }, ...cm.completionKeymap, ...cm.closeBracketsKeymap, ...cm.defaultKeymap, ...cm.historyKeymap, cm.indentWithTab]),
+          cm.EditorState.tabSize.of(4),
+          cm.indentUnit.of(indentOf(text)),
+          language(cm, lang),
+          lang && lang !== 'md' ? cm.EditorState.languageData.of(() => [{ autocomplete: words }]) : [],
+          cm.EditorView.updateListener.of((u) => u.docChanged && onChange()),
+          cm.EditorView.contentAttributes.of({ autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false' }),
+          theme,
+        ],
+      }),
+    });
+    return {
+      get: () => view.state.doc.toString(),
+      set: (next) => view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: next } }),
+      focus: () => view.focus(),
+      destroy: () => view.destroy(),
+    };
+  }
+
+  // The plain text box, when the editor library could not load.
+  function plainEditor(el, parent, { text, onChange }) {
+    const box = el('textarea', { class: 'cdp-editor', spellcheck: 'false', autocapitalize: 'off', autocomplete: 'off', autocorrect: 'off', wrap: 'off' });
+    box.value = text;
+    box.addEventListener('input', onChange);
+    parent.append(box);
+    return {
+      get: () => box.value,
+      set: (next) => (box.value = next),
+      focus: () => box.focus(),
+      destroy: () => box.remove(),
+    };
+  }
+
   // ---------- The editor ----------
-  // A plain text box. Save writes the file; when it changed on the computer since you opened it,
-  // it asks before writing over it.
+  // Save writes the file; when it changed on the computer since you opened it, it asks before
+  // writing over it.
 
   async function renderEdit(ext) {
     const { el, fill, root } = ext;
@@ -312,6 +500,8 @@
     fill(root, ext.spinner());
 
     let file;
+    let cm = null;
+    const lib = loadLib(ext).catch(() => null); // in parallel with the file
     try {
       file = await readFile(ext, rel);
     } catch (err) {
@@ -319,26 +509,34 @@
     }
     if (!ext.live()) return;
     if (file?.text == null) return fill(root, ext.empty(ext.t(file?.error === 'tooBig' ? 'phone.tooBig' : file?.binary ? 'phone.binary' : 'phone.gone')));
+    if (!window.MiniOfficeCode) fill(root, el('div', { class: 'muted cdp-loading', text: ext.t('phone.loadingEditor') }), ext.spinner());
+    cm = await lib;
+    if (!ext.live()) return;
 
     const draft = drafts.get(key);
     const base = draft || { text: file.text, mtime: file.mtime, crlf: file.crlf };
-    const text = el('textarea', { class: 'cdp-editor', spellcheck: 'false', autocapitalize: 'off', autocomplete: 'off', autocorrect: 'off', wrap: 'off' });
-    text.value = draft ? draft.text : file.text;
     const status = el('div', { class: 'muted cdp-status' });
     let saved = file.text; // what the file has, as far as this screen knows
     let mtime = base.mtime;
+    const host = el('div', { class: `cdp-edit-host${cm ? ' cm' : ''}` });
+    let editor = null;
 
-    const dirty = () => text.value !== saved;
+    const dirty = () => editor.get() !== saved;
     const paintStatus = () => {
       status.textContent = dirty() ? ext.t('phone.unsaved') : '';
       saveBtn.disabled = !dirty();
     };
     // A draft that matches the file again is not a draft.
-    const keep = () => (dirty() ? drafts.set(key, { text: text.value, mtime, crlf: base.crlf }) : drafts.delete(key));
+    const keep = () => (dirty() ? drafts.set(key, { text: editor.get(), mtime, crlf: base.crlf }) : drafts.delete(key));
+    const changed = () => {
+      keep();
+      paintStatus();
+    };
 
     async function save(force = false) {
       saveBtn.disabled = true;
-      const out = base.crlf ? text.value.replace(/\n/g, '\r\n') : text.value;
+      const text = editor.get();
+      const out = base.crlf ? text.replace(/\n/g, '\r\n') : text;
       let res;
       try {
         res = await ext.call('write', ext.office, rel, out, { mtime, force });
@@ -354,7 +552,7 @@
         ext.toast(ext.t(res?.error === 'readOnly' ? 'phone.readOnly' : 'phone.saveFailed'), true);
         return paintStatus();
       }
-      saved = text.value;
+      saved = text;
       mtime = res.mtime;
       drafts.delete(key);
       ext.toast(ext.t('phone.saved'));
@@ -367,19 +565,19 @@
       text: ext.t('phone.discard'),
       onclick: () => {
         if (dirty() && !ext.confirm(ext.t('phone.discardConfirm'))) return;
-        text.value = saved = file.text;
-        mtime = file.mtime;
+        saved = file.text;
+        editor.set(file.text);
         drafts.delete(key);
-        paintStatus();
         ext.back();
       },
     });
-    text.addEventListener('input', () => {
+    fill(root, el('div', { class: 'muted cdp-path', text: rel }), el('div', { class: 'cdp-edit' }, host, status, el('div', { class: 'cdp-buttons' }, discard, saveBtn)));
+    const start = { text: draft ? draft.text : file.text, lang: file.lang, onChange: changed };
+    editor = cm ? codeEditor(cm, host, start) : plainEditor(el, host, start);
+    ext.onLeave(() => {
       keep();
-      paintStatus();
+      editor.destroy();
     });
-    ext.onLeave(keep);
-    fill(root, el('div', { class: 'muted cdp-path', text: rel }), el('div', { class: 'cdp-edit' }, text, status, el('div', { class: 'cdp-buttons' }, discard, saveBtn)));
     paintStatus();
     // The file changed on the computer after this draft was written: saving will ask.
     if (draft && draft.mtime !== file.mtime) status.textContent = ext.t('phone.changedSince');

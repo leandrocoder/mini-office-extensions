@@ -42,6 +42,8 @@ Markdown files open rendered, with **Edit** / **Preview** (a double click on the
 **Back** and **Forward** (or the mouse's side buttons) walk the files you opened. Pictures open as
 pictures; other files that are not text open with the default app.
 
+The tabs of each office open again next time. The palette (`⌘P`) has **Code: <office>**.
+
 ## On the phone
 
 With the [Remote](../remote/) extension, **Code** is in the phone's side menu too (`phone.js`):
@@ -50,11 +52,13 @@ With the [Remote](../remote/) extension, **Code** is in the phone's side menu to
 - A file shows with line numbers and the same colors as the editor (the computer works them out
   with the editor's grammars and sends them), Markdown rendered (with **Show source**) and pictures as pictures.
   Links to other files of the office open them; a link to a folder opens its README.
-- ✎ edits in a plain text box (no colors or suggestions there). **Save** writes the file and asks
-  first when it changed on the computer after you opened it. Text you did not save stays while the
-  page is open: the file shows **Not saved** and a dot in its folder, and **Discard** drops it.
-
-The tabs of each office open again next time. The palette (`⌘P`) has **Code: <office>**.
+- ✎ edits with the same editor as the computer (CodeMirror): colors while you type, suggestions,
+  closing brackets and undo. The editor (about 1.2 MB) comes from the computer the first time and
+  stays on the phone; it only downloads again when the extension updates it. If it cant load, the
+  editor is a plain text box.
+- **Save** writes the file and asks first when it changed on the computer after you opened it.
+  Text you did not save stays while the page is open: the file shows **Not saved** and a dot in its
+  folder, and **Discard** drops it.
 
 ## Memory
 
