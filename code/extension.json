@@ -1,7 +1,7 @@
 {
   "id": "code",
   "name": "Code",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "author": "Mini Office",
   "description": {
     "en": "A code editor for the office: every file of the office folder in a tree on the side bar (git repos marked, ignored files hidden), tabs, the language's colors, search and ⌘S to save. Markdown opens rendered, with links you can follow. Suggestions while you type, and the files on the phone too, to read and edit.",

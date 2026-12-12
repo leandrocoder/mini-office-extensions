@@ -199,8 +199,9 @@
 
   // ---------- A file ----------
 
-  async function readFile(ext, rel) {
-    const got = await ext.call('read', ext.office, rel);
+  // colored: with the colors of the code, worked out on the computer (main.js).
+  async function readFile(ext, rel, colored = false) {
+    const got = await ext.call('read', ext.office, rel, { colored });
     if (got?.text != null) {
       const crlf = /\r\n/.test(got.text);
       return { ...got, crlf, text: crlf ? got.text.replace(/\r\n/g, '\n') : got.text };
@@ -218,7 +219,7 @@
     const show = async () => {
       let got;
       try {
-        got = await readFile(ext, rel);
+        got = await readFile(ext, rel, !(isMarkdown(rel) && !source));
       } catch (err) {
         return ext.live() && fill(root, ext.empty(ext.errorText(err)));
       }
@@ -267,7 +268,7 @@
         }
       } else {
         if (isMarkdown(rel)) parts.push(el('button', { type: 'button', class: 'cdp-switch', text: ext.t('phone.rendered'), onclick: () => ext.replace('file', { rel }) }));
-        parts.push(codeBlock(el, got.text));
+        parts.push(codeBlock(el, got.text, got.colors));
       }
       fill(root, ...parts);
     };
@@ -276,12 +277,26 @@
     await show();
   }
 
-  // The text with line numbers. Long lines scroll sideways instead of wrapping.
-  function codeBlock(el, text) {
-    const lines = text.split('\n');
-    if (lines.length > 1 && lines[lines.length - 1] === '') lines.pop();
-    const nums = lines.map((_, i) => i + 1).join('\n');
-    return el('div', { class: 'cdp-code' }, el('pre', { class: 'cdp-nums', 'aria-hidden': 'true', text: nums }), el('pre', { class: 'cdp-text', text: lines.join('\n') }));
+  // The text with line numbers, colored like the editor on the computer (colors: [from, to,
+  // class, ...] or null). Long lines scroll sideways instead of wrapping.
+  function codeBlock(el, text, colors) {
+    const body = text.endsWith('\n') ? text.slice(0, -1) : text;
+    const nums = body
+      .split('\n')
+      .map((_, i) => i + 1)
+      .join('\n');
+    const pieces = [];
+    let at = 0;
+    for (let i = 0; colors && i + 2 < colors.length; i += 3) {
+      const from = colors[i];
+      const to = Math.min(colors[i + 1], body.length);
+      if (from < at || from >= to) continue;
+      if (from > at) pieces.push(body.slice(at, from));
+      pieces.push(el('span', { class: `cdp-${colors[i + 2]}`, text: body.slice(from, to) }));
+      at = to;
+    }
+    if (at < body.length) pieces.push(body.slice(at));
+    return el('div', { class: 'cdp-code' }, el('pre', { class: 'cdp-nums', 'aria-hidden': 'true', text: nums }), el('pre', { class: 'cdp-text' }, pieces));
   }
 
   // ---------- The editor ----------

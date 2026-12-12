@@ -47,7 +47,8 @@ pictures; other files that are not text open with the default app.
 With the [Remote](../remote/) extension, **Code** is in the phone's side menu too (`phone.js`):
 
 - The office's folders one screen at a time, git repos marked with 📦. ◐ shows the ignored files.
-- A file shows with line numbers, Markdown rendered (with **Show source**) and pictures as pictures.
+- A file shows with line numbers and the same colors as the editor (the computer works them out
+  with the editor's grammars and sends them), Markdown rendered (with **Show source**) and pictures as pictures.
   Links to other files of the office open them; a link to a folder opens its README.
 - ✎ edits in a plain text box (no colors or suggestions there). **Save** writes the file and asks
   first when it changed on the computer after you opened it. Text you did not save stays while the

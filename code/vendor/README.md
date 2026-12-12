@@ -23,3 +23,21 @@ npx esbuild entry.js --bundle --minify --format=iife --global-name=MiniOfficeCod
 
 `LICENSES.txt` comes from the license file of each package esbuild put in the bundle (its
 `--metafile` lists them).
+
+## highlight.js (main process)
+
+The phone has no editor, so `main.js` colors the code for it with the same grammars:
+`highlight.js` is a CommonJS build of `highlight-entry.js` (the Lezer parsers of the same packages,
+versions in `editor-packages.json`). `highlight(language, text)` returns the colored stretches as
+`[from, to, class, ...]`; the classes are the editor's color groups and `phone.css` paints them.
+It loads on the first file the phone opens. To build it again, in the same folder as above:
+
+```sh
+cp <repo>/code/vendor/highlight-entry.js hl-entry.js
+npx esbuild hl-entry.js --bundle --minify --platform=node --format=cjs --legal-comments=none \
+  "--banner:js=/* Lezer grammars of CodeMirror 6 (MIT) for coloring code in the main process; versions in editor-packages.json, licenses in LICENSES.txt. Built by esbuild, see README.md. */" \
+  --outfile=<repo>/code/vendor/highlight.js
+```
+
+The language of a file comes from `langs.js`, a copy of the maps in `renderer.js`
+(`test/code-langs.test.js` checks they stay the same).

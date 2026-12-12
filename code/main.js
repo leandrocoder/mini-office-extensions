@@ -3,6 +3,23 @@
 // office the app knows.
 
 const { scanOffice, listDir, readFile, writeFile, readImage, inside } = require('./files');
+const { langKey } = require('./langs');
+
+// Colors for the phone, which has no editor: the same grammars as the window's editor, run here
+// and sent as stretches [from, to, class, ...]. Loaded on the first file the phone opens.
+const COLOR_MAX = 1024 * 1024; // bigger files show without colors
+let highlighter = null;
+function colors(rel, text) {
+  const key = langKey(rel);
+  if (!key || text.length > COLOR_MAX) return null;
+  try {
+    highlighter ||= require('./vendor/highlight');
+    return highlighter.highlight(key, text);
+  } catch (err) {
+    console.warn('[code] highlight', rel, err.message);
+    return null;
+  }
+}
 
 module.exports = {
   activate(ctx) {
@@ -14,6 +31,13 @@ module.exports = {
     ctx.handle('scan', (cwd) => scanOffice(office(cwd)));
     ctx.handle('list', (cwd, rel) => listDir(office(cwd), rel));
     ctx.handle('read', (cwd, rel) => readFile(office(cwd), rel));
+    // A file for the phone: what read gives, plus the colors of its code.
+    ctx.remote.handle('read', async (cwd, rel, { colored } = {}) => {
+      const got = await readFile(office(cwd), rel);
+      if (!colored || got?.text == null) return got;
+      // The phone shows the text with \n line ends: the stretches count on that text.
+      return { ...got, colors: colors(String(rel), got.text.replace(/\r\n/g, '\n')) };
+    });
     ctx.handle('write', (cwd, rel, text, opts) => writeFile(office(cwd), rel, text, opts));
     ctx.handle('image', (cwd, rel) => readImage(office(cwd), rel));
     ctx.handle('reveal', async (cwd, rel) => {

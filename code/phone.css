@@ -251,3 +251,19 @@
   border-top: 0;
   background: var(--panel);
 }
+
+/* Code colors, the same as the editor on the computer (the classes come from main.js). */
+.cdp-k { color: #c792ea; }
+.cdp-s { color: #a5d6a7; }
+.cdp-n { color: #f78c6c; }
+.cdp-c { color: #6b7280; font-style: italic; }
+.cdp-f { color: #82aaff; }
+.cdp-t { color: #ffcb6b; }
+.cdp-p { color: #7fdbca; }
+.cdp-g { color: #f07178; }
+.cdp-o { color: #a3a7b1; }
+.cdp-m { color: #c3a6ff; }
+.cdp-h { color: #e8a07f; font-weight: 700; }
+.cdp-l { color: #7fb4ff; }
+.cdp-i { color: #8fd6a9; }
+.cdp-d { color: #f07178; }
