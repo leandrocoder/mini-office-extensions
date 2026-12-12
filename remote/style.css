@@ -1,0 +1,62 @@
+/* Remote extension: the screen with the switch, the state and the QR code. */
+
+.rm-page {
+  max-width: 620px;
+  padding: 8px 4px 24px;
+}
+
+.rm-intro {
+  margin: 0 0 14px;
+  line-height: 1.5;
+}
+
+.rm-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.rm-state {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.rm-state.on {
+  color: var(--ok);
+}
+
+.rm-state.error {
+  color: var(--accent);
+}
+
+.rm-link {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  margin: 12px 0 4px;
+}
+
+.rm-link img {
+  width: 200px;
+  height: 200px;
+  border-radius: 6px;
+  background: #fff;
+  image-rendering: pixelated;
+}
+
+.rm-addr {
+  font-family: Menlo, monospace;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.rm-page .hint {
+  margin: 10px 0 0;
+  line-height: 1.5;
+}
+
+.rm-rotate {
+  margin-top: 14px;
+}

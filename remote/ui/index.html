@@ -1,0 +1,16 @@
+<!-- The phone page's UI. The computer sends this HTML, styles.css and app.js through the /api/ui
+     route (the Remote extension's ui.js) and the loader (src/remote/loader.js) puts it in the
+     body. Only the body's content. -->
+<header class="top">
+  <button id="nav" class="icon-btn nav-btn" type="button" aria-label="Menu"></button>
+  <button id="back" class="icon-btn hidden" type="button" aria-label="Back">‹</button>
+  <div id="title" class="title">Mini Office</div>
+  <button id="add" class="icon-btn add-btn hidden" type="button" aria-label="New agent">+</button>
+  <span id="conn" class="conn" aria-live="polite"></span>
+</header>
+
+<div id="drawer" class="drawer hidden"></div>
+
+<main id="view"></main>
+
+<div id="toast" class="toast hidden" role="status"></div>

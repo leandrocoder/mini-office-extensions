@@ -177,6 +177,12 @@ module.exports = {
   screen makes (`ext.call(name, ...args)` there) and events for it (`ext.on(topic, fn)` there).
   A phone call looks here first and then at `handle`, so a phone screen can use the window's
   handlers as they are. `send` reaches the phone too. See [Phone screen](#phone-screen-phonejs).
+- `remote.serve({ clients(), broadcast(event, data) })`, `remote.request(method, path, body)`,
+  `remote.avatarScript()`: for the extension that carries the phone connection (Remote). `serve`
+  tells the app how to reach the connected phones (it returns a function that stops it; one
+  extension at a time), `request` runs one of the app's phone API routes (`GET /api/state`,
+  `POST /api/agents/<id>/message`...) and resolves `{ status, data }`, and `avatarScript` is the
+  pixel avatar script the phone page draws with.
 - `power.keepAwake(on)`: keeps the computer awake while true (only with "Keep the computer awake"
   on in Settings).
 - `secrets.available()`, `secrets.encrypt(text)`, `secrets.decrypt(b64)`: text encrypted by the
@@ -190,6 +196,9 @@ module.exports = {
     `onDelegate` changed. `owner` is the extension id (check it is yours). `state` is `running`,
     `waiting` (an approval or a question for you), `review` (finished), `stopped` (the session
     ended first) or `failed` (it did not arrive).
+  - `alert ({ agentId, title, body, kind })`: the app would warn you about an agent (an approval, a
+    question or a reply; `kind` says which) and its window is not in front. Remote pushes it to the
+    phones.
 - `onDispose(fn)`: runs when the extension is turned off, reloaded or uninstalled.
 - `log(...args)`: `console.log` with the extension id.
 
@@ -397,8 +406,8 @@ and from `mo-ext://`; a window part cannot load code from the internet.
 
 ## Phone screen (`phone.js`)
 
-With `"phone": "phone.js"` in `extension.json` the extension gets a screen on the phone. The
-phone page has a side menu (the button with three lines) with the team and every extension the
+With `"phone": "phone.js"` in `extension.json` the extension gets a screen on the phone (the phone
+connects through the [Remote](remote/) extension, so it has to be installed). The phone page has a side menu (the button with three lines) with the team and every extension the
 computer runs; one with a phone screen opens it, one without shows as "Only on the computer".
 The phone downloads `phone.js` and `phone.css` (`"phoneStyle"`) from the computer when they
 change, so no app update is needed.

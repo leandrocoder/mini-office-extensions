@@ -1,0 +1,15 @@
+{
+  "id": "remote",
+  "name": "Remote",
+  "version": "1.0.0",
+  "author": "Mini Office",
+  "description": {
+    "en": "Control your agents from your phone: see what they are doing, approve or deny requests, answer questions and send new tasks, by text or by voice, with notifications. Pairs with a QR code, works on Wi-Fi or mobile data, and the other extensions' phone screens come along.",
+    "pt-BR": "Controle seus agentes pelo celular: veja o que estão fazendo, aprove ou negue pedidos, responda perguntas e mande tarefas novas, por texto ou por voz, com notificações. Pareia com um QR code, funciona no Wi-Fi ou nos dados móveis, e as telas de celular das outras extensões vêm junto.",
+    "es": "Controla tus agentes desde el celular: ve lo que hacen, aprueba o rechaza pedidos, responde preguntas y envía tareas nuevas, por texto o por voz, con notificaciones. Se empareja con un código QR, funciona en Wi-Fi o datos móviles, y las pantallas de celular de las otras extensiones vienen incluidas."
+  },
+  "main": "main.js",
+  "renderer": "renderer.js",
+  "style": "style.css",
+  "icon": "icon.svg"
+}
