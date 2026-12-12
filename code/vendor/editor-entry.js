@@ -1,0 +1,35 @@
+// What the Code extension needs, built into editor.min.js: CodeMirror 6 with the languages, and
+// marked + DOMPurify for the Markdown preview.
+export { EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter, drawSelection, dropCursor, rectangularSelection, crosshairCursor, highlightSpecialChars } from '@codemirror/view';
+export { EditorState, Text } from '@codemirror/state';
+export { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
+export { syntaxHighlighting, HighlightStyle, indentOnInput, bracketMatching, foldGutter, foldKeymap, StreamLanguage, indentUnit } from '@codemirror/language';
+export { search, searchKeymap, highlightSelectionMatches, searchPanelOpen, closeSearchPanel } from '@codemirror/search';
+export { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
+export { tags } from '@lezer/highlight';
+export { javascript } from '@codemirror/lang-javascript';
+export { json } from '@codemirror/lang-json';
+export { css } from '@codemirror/lang-css';
+export { html } from '@codemirror/lang-html';
+export { markdown } from '@codemirror/lang-markdown';
+export { python } from '@codemirror/lang-python';
+export { xml } from '@codemirror/lang-xml';
+export { yaml } from '@codemirror/lang-yaml';
+export { sql } from '@codemirror/lang-sql';
+export { rust } from '@codemirror/lang-rust';
+export { go } from '@codemirror/lang-go';
+export { java } from '@codemirror/lang-java';
+export { cpp } from '@codemirror/lang-cpp';
+export { php } from '@codemirror/lang-php';
+export { shell } from '@codemirror/legacy-modes/mode/shell';
+export { ruby } from '@codemirror/legacy-modes/mode/ruby';
+export { swift } from '@codemirror/legacy-modes/mode/swift';
+export { toml } from '@codemirror/legacy-modes/mode/toml';
+export { dockerFile } from '@codemirror/legacy-modes/mode/dockerfile';
+export { kotlin, csharp, dart, scala } from '@codemirror/legacy-modes/mode/clike';
+export { lua } from '@codemirror/legacy-modes/mode/lua';
+export { diff } from '@codemirror/legacy-modes/mode/diff';
+export { properties } from '@codemirror/legacy-modes/mode/properties';
+export { powerShell } from '@codemirror/legacy-modes/mode/powershell';
+export { Marked } from 'marked';
+export { default as DOMPurify } from 'dompurify';

@@ -1,0 +1,15 @@
+{
+  "id": "code",
+  "name": "Code",
+  "version": "1.0.0",
+  "author": "Mini Office",
+  "description": {
+    "en": "A code editor for the office: every file of the office folder in a tree on the side bar (git repos marked, ignored files hidden), tabs, the language's colors, search and ⌘S to save. Markdown opens rendered, with links you can follow.",
+    "pt-BR": "Um editor de código para o escritório: todos os arquivos da pasta do escritório numa árvore na barra lateral (repositórios git marcados, arquivos ignorados escondidos), abas, cores de cada linguagem, busca e ⌘S para salvar. Markdown abre formatado, com links navegáveis.",
+    "es": "Un editor de código para la oficina: todos los archivos de la carpeta de la oficina en un árbol en la barra lateral (repositorios git marcados, archivos ignorados ocultos), pestañas, colores de cada lenguaje, búsqueda y ⌘S para guardar. Markdown se abre formateado, con enlaces navegables."
+  },
+  "main": "main.js",
+  "renderer": "renderer.js",
+  "style": "style.css",
+  "icon": "icon.svg"
+}

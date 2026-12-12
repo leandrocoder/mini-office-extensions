@@ -1,0 +1,47 @@
+# Code
+
+A code editor for the office picked on the top bar, right in the app.
+
+## The side bar
+
+The app's side bar shows every file of the office folder as a tree, one folder at a time:
+
+- git repos are marked with 📦, at any depth, so an office with several repos shows all of them
+- what git ignores (`node_modules`, build output, logs...) is hidden; ◐ shows it, dimmed. Outside
+  git, `node_modules`, `dist`, `build` and the like count as ignored
+- ↻ reads the open folders again (they also read again when you come back to the window)
+
+## Editing
+
+- A file opens in a tab. Tabs with changes not saved have a dot; closing one asks first.
+- CodeMirror, with the colors of the language (JavaScript/TypeScript, JSON, CSS, HTML, Markdown,
+  Python, Go, Rust, Java, C/C++, PHP, SQL, YAML, XML, shell, Ruby, Swift, Kotlin, C#, TOML,
+  Dockerfile and more), line numbers, folding, bracket matching, multiple cursors and the file's
+  own indent (tabs or spaces).
+- `⌘F` searches and replaces, `⌘S` saves. When the file changed on disk after you opened it (an
+  agent edited it, for example), saving asks before writing over it.
+- A tab without changes shows the new text when the file changes on disk.
+- Esc closes the search, then leaves the editor; one more closes the screen.
+- The editor only writes files that exist: it doesnt create, rename or delete files.
+
+## Markdown
+
+Markdown files open rendered, with **Edit** / **Preview** (a double click on the page edits too).
+
+- Links to other files of the office open in a tab (a folder opens its README), `#anchors` scroll to
+  the heading and `#L12` goes to line 12. A link starting with `/` goes from the repo's root.
+- Web links open in the browser. Links that leave the office's folder dont open.
+- The README's own pictures show; pictures from the internet (badges, for example) dont load in the
+  app, so their text shows instead. HTML is cleaned before it shows (no scripts, forms or frames).
+
+**Back** and **Forward** (or the mouse's side buttons) walk the files you opened. Pictures open as
+pictures; other files that are not text open with the default app.
+
+The tabs of each office open again next time. The palette (`⌘P`) has **Code: <office>**.
+
+## Memory
+
+The editor (CodeMirror, marked and DOMPurify, built into `vendor/editor.min.js`, see
+`vendor/README.md`) loads when the screen opens. Closing the screen drops it with the tree and the
+tabs' text. Only text not saved stays, so it is there when the screen opens again (it is lost when
+the app quits).
