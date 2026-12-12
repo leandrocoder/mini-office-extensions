@@ -465,4 +465,4 @@ The phone's own classes fit extension screens: `group` (a section, its `h2` is t
 extension's id so they dont clash with the app or other extensions.
 
 The phone page only runs scripts that come from the computer this way; it cannot load code from
-the internet. Tasks, Notes, Artifacts and Workflows have phone screens you can read as examples.
+the internet. Tasks, Notes, Artifacts, Workflows and Code have phone screens you can read as examples.

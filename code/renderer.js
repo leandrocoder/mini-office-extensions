@@ -166,6 +166,12 @@
           '.cm-textfield': { backgroundColor: 'var(--bg)', border: '1px solid var(--border)', color: 'var(--text)', borderRadius: '5px' },
           '.cm-button': { backgroundImage: 'none', backgroundColor: '#2a2d33', border: '1px solid var(--border)', color: 'var(--text)', borderRadius: '5px' },
           '.cm-tooltip': { backgroundColor: '#1e2024', border: '1px solid var(--border)' },
+          '.cm-tooltip.cm-tooltip-autocomplete > ul': { fontFamily: "'SF Mono', Menlo, Consolas, monospace", fontSize: '12px', maxHeight: '16em' },
+          '.cm-tooltip.cm-tooltip-autocomplete > ul > li': { padding: '2px 8px' },
+          '.cm-tooltip-autocomplete ul li[aria-selected]': { backgroundColor: '#3a4a6b', color: '#e6e8ec' },
+          '.cm-completionMatchedText': { textDecoration: 'none', color: '#e8a07f' },
+          '.cm-completionDetail': { color: '#7d828d', fontStyle: 'normal', marginLeft: '8px' },
+          '.cm-completionIcon': { opacity: '0.7', width: '1.1em' },
         },
         { dark: true },
       );
@@ -182,6 +188,9 @@
         cm.syntaxHighlighting(colors),
         cm.bracketMatching(),
         cm.closeBrackets(),
+        // Suggestions while typing: what the language knows (JS/TS names in scope, CSS properties
+        // and values, HTML tags and attributes, keywords...) plus the words of the file (wordsOf).
+        cm.autocompletion({ maxRenderedOptions: 60 }),
         cm.rectangularSelection(),
         cm.crosshairCursor(),
         cm.highlightActiveLine(),
@@ -189,6 +198,9 @@
         cm.search({ top: true }),
         cm.keymap.of([
           { key: 'Mod-s', run: () => (save(), true), preventDefault: true },
+          // Tab takes the suggestion when the list is open, else indents.
+          { key: 'Tab', run: cm.acceptCompletion },
+          ...cm.completionKeymap,
           ...cm.closeBracketsKeymap,
           ...cm.defaultKeymap,
           ...cm.searchKeymap,
@@ -202,6 +214,19 @@
       ];
     }
 
+    // The words already in the file as suggestions, in code (in Markdown and plain text they
+    // would pop up on every word you write).
+    function wordsOf(key) {
+      if (!key || key === 'md') return [];
+      const cm = lib.cm;
+      // Without a type, so a name the language suggests too (a function, a variable) shows once.
+      const words = (context) => {
+        const found = cm.completeAnyWord(context);
+        return found && { ...found, options: found.options.map((o) => ({ label: o.label })) };
+      };
+      return cm.EditorState.languageData.of(() => [{ autocomplete: words }]);
+    }
+
     // The indent a file uses: tabs when its lines start with one, else 2 or 4 spaces.
     function indentOf(text) {
       const lines = text.split('\n', 400);
@@ -213,7 +238,7 @@
       const cm = lib.cm;
       return cm.EditorState.create({
         doc: text,
-        extensions: [lib.base, cm.indentUnit.of(indentOf(text)), language(langKey(rel))],
+        extensions: [lib.base, cm.indentUnit.of(indentOf(text)), language(langKey(rel)), wordsOf(langKey(rel))],
       });
     }
 
@@ -923,9 +948,14 @@
       },
       keep: () => !!body,
       leave: teardown,
-      // Esc first closes the search panel, then leaves the editor; the next one closes the screen.
+      // Esc first closes the suggestions, then the search panel, then leaves the editor; the next
+      // one closes the screen.
       escape() {
         if (!view) return false;
+        if (lib?.cm.completionStatus(view.state)) {
+          lib.cm.closeCompletion(view);
+          return true;
+        }
         if (lib?.cm.searchPanelOpen(view.state)) {
           lib.cm.closeSearchPanel(view);
           view.focus();

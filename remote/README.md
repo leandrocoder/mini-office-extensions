@@ -2,7 +2,7 @@
 
 Control your agents from your phone: see what they are doing, approve or deny requests, answer
 questions and send new tasks, by text or by voice, with push notifications. The other extensions'
-phone screens (Tasks, Notes, Artifacts, Workflows...) come along.
+phone screens (Tasks, Notes, Artifacts, Workflows, Code...) come along.
 
 ## Using it
 

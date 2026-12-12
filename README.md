@@ -9,7 +9,7 @@ come back until you install it again (**Install from a git repo** > **See the of
 | Extension | What it does |
 | --- | --- |
 | [Artifacts](artifacts/) | The HTML pages of each office in one place, opened right in the app. Agents open pages with `open_page`. |
-| [Code](code/) | A code editor for the office: every file in a tree on the side bar, tabs, the language's colors and ⌘S to save. Markdown opens rendered, with links you can follow. |
+| [Code](code/) | A code editor for the office: every file in a tree on the side bar, tabs, the language's colors and ⌘S to save. Markdown opens rendered, with links you can follow. Suggestions while you type, and the files on the phone too. |
 | [Employee of the month](employee-of-the-month/) | A monthly ranking per office with a podium, and a crown for each leader. |
 | [Notes](notes/) | Notes per office, rendered as Markdown. Agents use `read_notes` and `edit_notes`. |
 | [Open project](open-project/) | Buttons on the top bar that open the current office's folder in VS Code or in the Finder/Explorer. |

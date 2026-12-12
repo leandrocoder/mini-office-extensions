@@ -18,10 +18,15 @@ The app's side bar shows every file of the office folder as a tree, one folder a
   Python, Go, Rust, Java, C/C++, PHP, SQL, YAML, XML, shell, Ruby, Swift, Kotlin, C#, TOML,
   Dockerfile and more), line numbers, folding, bracket matching, multiple cursors and the file's
   own indent (tabs or spaces).
+- Suggestions while you type: the words already in the file, plus what the language knows (names
+  in scope in JavaScript/TypeScript, properties and values in CSS, tags and attributes in HTML,
+  keywords in Python, Go, SQL and others). `Enter` or `Tab` takes one, `Ctrl+Space` opens the list.
+  There are no suggestions in Markdown. It doesnt know types or other files: no IntelliSense like
+  VS Code.
 - `⌘F` searches and replaces, `⌘S` saves. When the file changed on disk after you opened it (an
   agent edited it, for example), saving asks before writing over it.
 - A tab without changes shows the new text when the file changes on disk.
-- Esc closes the search, then leaves the editor; one more closes the screen.
+- Esc closes the suggestions, then the search, then leaves the editor; one more closes the screen.
 - The editor only writes files that exist: it doesnt create, rename or delete files.
 
 ## Markdown
@@ -36,6 +41,17 @@ Markdown files open rendered, with **Edit** / **Preview** (a double click on the
 
 **Back** and **Forward** (or the mouse's side buttons) walk the files you opened. Pictures open as
 pictures; other files that are not text open with the default app.
+
+## On the phone
+
+With the [Remote](../remote/) extension, **Code** is in the phone's side menu too (`phone.js`):
+
+- The office's folders one screen at a time, git repos marked with 📦. ◐ shows the ignored files.
+- A file shows with line numbers, Markdown rendered (with **Show source**) and pictures as pictures.
+  Links to other files of the office open them; a link to a folder opens its README.
+- ✎ edits in a plain text box (no colors or suggestions there). **Save** writes the file and asks
+  first when it changed on the computer after you opened it. Text you did not save stays while the
+  page is open: the file shows **Not saved** and a dot in its folder, and **Discard** drops it.
 
 The tabs of each office open again next time. The palette (`⌘P`) has **Code: <office>**.
 

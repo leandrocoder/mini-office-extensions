@@ -5,7 +5,7 @@ export { EditorState, Text } from '@codemirror/state';
 export { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 export { syntaxHighlighting, HighlightStyle, indentOnInput, bracketMatching, foldGutter, foldKeymap, StreamLanguage, indentUnit } from '@codemirror/language';
 export { search, searchKeymap, highlightSelectionMatches, searchPanelOpen, closeSearchPanel } from '@codemirror/search';
-export { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
+export { closeBrackets, closeBracketsKeymap, autocompletion, completionKeymap, completeAnyWord, acceptCompletion, completionStatus, closeCompletion } from '@codemirror/autocomplete';
 export { tags } from '@lezer/highlight';
 export { javascript } from '@codemirror/lang-javascript';
 export { json } from '@codemirror/lang-json';

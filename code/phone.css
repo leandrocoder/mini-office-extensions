@@ -1,0 +1,253 @@
+/* The office's files on the phone (phone.js). Buttons and the empty text use the app's classes. */
+
+.cdp-path {
+  font-size: 12px;
+  margin: 4px 0 10px;
+  overflow-wrap: anywhere;
+}
+
+.cdp-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cdp-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 11px 12px;
+  text-align: left;
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+}
+
+.cdp-row.ignored {
+  opacity: 0.5;
+}
+
+.cdp-icon {
+  width: 22px;
+  text-align: center;
+  flex: none;
+}
+
+.cdp-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cdp-row.dir .cdp-name {
+  font-weight: 600;
+}
+
+.cdp-chev {
+  color: var(--muted);
+  font-size: 20px;
+}
+
+.cdp-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  flex: none;
+}
+
+.cdp-more {
+  font-size: 12px;
+  padding: 10px 12px;
+}
+
+.cdp-draft {
+  display: block;
+  width: 100%;
+  margin-bottom: 10px;
+  padding: 10px 12px;
+  text-align: left;
+  font-size: 13px;
+  background: var(--panel);
+  border: 1px solid var(--accent);
+  border-radius: 12px;
+}
+
+.cdp-switch {
+  margin-bottom: 10px;
+  font-size: 13px;
+}
+
+.cdp-image {
+  display: block;
+  max-width: 100%;
+  margin: 0 auto;
+  border-radius: 8px;
+  background: repeating-conic-gradient(#2a2d33 0% 25%, #202226 0% 50%) 0 0 / 16px 16px;
+}
+
+.cdp-code {
+  display: flex;
+  overflow-x: auto;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  font: 12px/1.55 ui-monospace, Menlo, monospace;
+}
+
+.cdp-code pre {
+  margin: 0;
+  padding: 10px 0;
+  font: inherit;
+}
+
+.cdp-nums {
+  position: sticky;
+  left: 0;
+  padding: 10px 8px 10px 10px !important;
+  text-align: right;
+  color: var(--muted);
+  background: var(--panel);
+  user-select: none;
+  flex: none;
+}
+
+.cdp-text {
+  padding-right: 12px !important;
+  white-space: pre;
+  tab-size: 4;
+}
+
+.cdp-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cdp-editor {
+  width: 100%;
+  min-height: 60vh;
+  padding: 10px;
+  font: 13px/1.5 ui-monospace, Menlo, monospace;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  white-space: pre;
+  overflow: auto;
+  tab-size: 4;
+  resize: vertical;
+}
+
+.cdp-status {
+  font-size: 12px;
+  min-height: 1em;
+}
+
+.cdp-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.cdp-md {
+  padding: 8px 2px 0;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.cdp-md h2 {
+  font-size: 22px;
+  margin: 12px 0 8px;
+}
+
+.cdp-md h3,
+.cdp-md h4,
+.cdp-md h5,
+.cdp-md h6 {
+  font-size: 17px;
+  margin: 16px 0 6px;
+}
+
+.cdp-md p,
+.cdp-md ul,
+.cdp-md ol,
+.cdp-md blockquote,
+.cdp-md pre {
+  margin: 0 0 12px;
+}
+
+.cdp-md ul,
+.cdp-md ol {
+  padding-left: 22px;
+}
+
+.cdp-md li.task {
+  list-style: none;
+  margin-left: -22px;
+}
+
+.cdp-md code {
+  font: 13px ui-monospace, Menlo, monospace;
+  background: var(--active);
+  border-radius: 5px;
+  padding: 1px 5px;
+}
+
+.cdp-md pre {
+  overflow-x: auto;
+  padding: 10px 12px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.cdp-md pre code {
+  background: none;
+  padding: 0;
+}
+
+.cdp-md blockquote {
+  padding-left: 12px;
+  border-left: 3px solid var(--border);
+  color: var(--muted);
+}
+
+.cdp-md a {
+  color: var(--accent);
+}
+
+.cdp-md hr {
+  border: 0;
+  border-top: 1px solid var(--border);
+  margin: 16px 0;
+}
+
+.cdp-table {
+  overflow-x: auto;
+  margin: 0 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.cdp-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.cdp-table th,
+.cdp-table td {
+  padding: 8px 10px;
+  text-align: left;
+  border-top: 1px solid var(--border);
+}
+
+.cdp-table th {
+  border-top: 0;
+  background: var(--panel);
+}
