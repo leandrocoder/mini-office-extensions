@@ -449,7 +449,9 @@ MiniOfficePhone.extension({
   `onLeave(fn)` runs when it closes; `live()` is false after that.
 - `t(key, vars)`: the extension's texts (`locales/`), `lang`
 - `setTitle(text)`, `action({ label, icon, onclick })` (the button on the right of the top bar;
-  `null` hides it), `fullBleed(on)` (no side padding, e.g. a page in a frame)
+  `null` hides it), `actions([{ label, primary, disabled, onclick }])` (text buttons on the right
+  of the top bar, like Cancel and Save in an editor; it returns the buttons, `null` clears them),
+  `fullBleed(on)` (no side padding, e.g. a page in a frame)
 - `agents(cwd)`, `agent(id)`, `agentDetail(id)` (with its chat), `openAgent(id)`,
   `message(agentId, text)` (a request in the agent's chat), `me()`
 - `toast(text, error)`, `confirm(text)`, `errorText(err)`

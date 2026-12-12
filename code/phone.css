@@ -6,6 +6,25 @@
   overflow-wrap: anywhere;
 }
 
+/* The file and editor screens run edge to edge (ext.fullBleed): only the code has no margin. */
+.full-bleed .cdp-path {
+  margin: 8px 12px;
+}
+
+.full-bleed .cdp-draft,
+.full-bleed .cdp-switch {
+  margin-left: 12px;
+  margin-right: 12px;
+}
+
+.full-bleed .cdp-draft {
+  width: calc(100% - 24px);
+}
+
+.full-bleed .cdp-md {
+  padding: 8px 14px 16px;
+}
+
 .cdp-list {
   display: flex;
   flex-direction: column;
@@ -96,7 +115,13 @@
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 10px;
-  font: 12px/1.55 ui-monospace, Menlo, monospace;
+  /* The same size as the editor: 16px, below that iPhone zooms into the text field. */
+  font: 16px/1.5 ui-monospace, Menlo, monospace;
+}
+
+.full-bleed .cdp-code {
+  border-width: 1px 0;
+  border-radius: 0;
 }
 
 .cdp-code pre {
@@ -132,7 +157,7 @@
   width: 100%;
   min-height: 60vh;
   padding: 10px;
-  font: 13px/1.5 ui-monospace, Menlo, monospace;
+  font: 16px/1.5 ui-monospace, Menlo, monospace;
   color: var(--text);
   background: var(--panel);
   border: 1px solid var(--border);
@@ -152,6 +177,30 @@
   border-radius: 10px;
   overflow: hidden;
   background: var(--panel);
+}
+
+.cdp-edit.top {
+  gap: 0;
+}
+
+.cdp-edit.top .cdp-status {
+  padding: 0 12px 6px;
+}
+
+.cdp-edit.top .cdp-status:empty {
+  display: none;
+}
+
+.cdp-edit.top .cdp-edit-host.cm,
+.cdp-edit.top .cdp-editor {
+  border-width: 1px 0 0;
+  border-radius: 0;
+}
+
+.cdp-edit.top .cdp-editor {
+  height: 100%;
+  min-height: 0;
+  resize: none;
 }
 
 .cdp-loading {

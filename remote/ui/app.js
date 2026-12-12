@@ -11,6 +11,7 @@ const backBtn = document.getElementById('back');
 const connEl = document.getElementById('conn');
 const toastEl = document.getElementById('toast');
 const addBtn = document.getElementById('add');
+const topActionsEl = document.getElementById('top-actions');
 const navBtn = document.getElementById('nav');
 const drawerEl = document.getElementById('drawer');
 
@@ -176,6 +177,7 @@ function go(next, { push = true, replace = false } = {}) {
   const top = isTopScreen(next);
   backBtn.classList.toggle('hidden', top);
   navBtn.classList.toggle('hidden', !top);
+  setTopActions(null);
   setHeaderAction(next.name === 'home' ? { label: t('form.newTitle'), onclick: () => go({ name: 'form', cwd: currentCwd }) } : null);
   agentForm = null;
   if (next.name === 'home') {
@@ -217,6 +219,18 @@ function setHeaderAction(action) {
   addBtn.textContent = action.icon || '+';
 }
 addBtn.addEventListener('click', () => headerAction?.onclick?.());
+
+// Text buttons on the right of the top bar, set by an extension screen (ext.actions), e.g.
+// Cancel and Save in an editor. Returns the buttons, so the screen can disable them.
+function setTopActions(list) {
+  const items = Array.isArray(list) ? list.filter(Boolean) : [];
+  const buttons = items.map((a) =>
+    el('button', { type: 'button', class: `small${a.primary ? ' primary' : ''}`, text: String(a.label || ''), disabled: !!a.disabled, onclick: () => a.onclick?.() }),
+  );
+  topActionsEl.replaceChildren(...buttons);
+  topActionsEl.classList.toggle('hidden', !buttons.length);
+  return buttons;
+}
 navBtn.addEventListener('click', () => (drawerOpen ? closeDrawer() : openDrawer()));
 
 const agentById = (id) => state?.agents.find((a) => a.id === id);
@@ -1690,6 +1704,8 @@ function extApi(id, session, cwd = null) {
     back: () => history.back(),
     setTitle: (text) => live() && (titleEl.textContent = String(text ?? '')),
     action: (opts) => live() && setHeaderAction(opts ? { label: opts.label, icon: opts.icon || '+', onclick: opts.onclick } : null),
+    // Text buttons on the right of the top bar: [{ label, primary, disabled, onclick }]. null clears them.
+    actions: (list) => (live() ? setTopActions(list) : []),
     // The screen without the side padding (a page in a frame, a map...).
     fullBleed: (on = true) => live() && view.classList.toggle('full-bleed', !!on),
     me: () => ({ ...(state?.me || {}) }),

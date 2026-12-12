@@ -245,6 +245,7 @@
       if (got.binary || got.text == null) return fill(root, path, ext.empty(ext.t('phone.binary')));
 
       const draft = drafts.get(draftKey(ext, rel));
+      ext.fullBleed(true); // the code runs edge to edge; the path and buttons keep their own margin
       ext.action({ label: ext.t('phone.edit'), icon: '✎', onclick: () => ext.go('edit', { rel }) });
       const parts = [path];
       if (draft) {
@@ -497,6 +498,7 @@
     const key = draftKey(ext, rel);
     ext.setTitle(baseName(rel));
     ext.action(null);
+    ext.actions?.(null);
     fill(root, ext.spinner());
 
     let file;
@@ -524,7 +526,7 @@
     const dirty = () => editor.get() !== saved;
     const paintStatus = () => {
       status.textContent = dirty() ? ext.t('phone.unsaved') : '';
-      saveBtn.disabled = !dirty();
+      setSaveEnabled(dirty());
     };
     // A draft that matches the file again is not a draft.
     const keep = () => (dirty() ? drafts.set(key, { text: editor.get(), mtime, crlf: base.crlf }) : drafts.delete(key));
@@ -534,7 +536,7 @@
     };
 
     async function save(force = false) {
-      saveBtn.disabled = true;
+      setSaveEnabled(false);
       const text = editor.get();
       const out = base.crlf ? text.replace(/\n/g, '\r\n') : text;
       let res;
@@ -559,22 +561,42 @@
       paintStatus();
     }
 
-    const saveBtn = el('button', { type: 'button', class: 'primary', text: ext.t('phone.save'), onclick: () => save() });
-    const discard = el('button', {
-      type: 'button',
-      text: ext.t('phone.discard'),
-      onclick: () => {
-        if (dirty() && !ext.confirm(ext.t('phone.discardConfirm'))) return;
-        saved = file.text;
-        editor.set(file.text);
-        drafts.delete(key);
-        ext.back();
-      },
-    });
-    fill(root, el('div', { class: 'muted cdp-path', text: rel }), el('div', { class: 'cdp-edit' }, host, status, el('div', { class: 'cdp-buttons' }, discard, saveBtn)));
+    const onDiscard = () => {
+      if (dirty() && !ext.confirm(ext.t('phone.discardConfirm'))) return;
+      saved = file.text;
+      editor.set(file.text);
+      drafts.delete(key);
+      ext.back();
+    };
+    // Cancel and Save sit in the top bar, where Edit was (ext.actions). A Remote without it gets
+    // them under the editor, as before.
+    let setSaveEnabled;
+    let buttons = null;
+    if (typeof ext.actions === 'function') {
+      ext.fullBleed(true);
+      const [, saveTop] = ext.actions([
+        { label: ext.t('phone.discard'), onclick: onDiscard },
+        { label: ext.t('phone.save'), primary: true, disabled: true, onclick: () => save() },
+      ]);
+      setSaveEnabled = (on) => saveTop && (saveTop.disabled = !on);
+    } else {
+      const saveBtn = el('button', { type: 'button', class: 'primary', text: ext.t('phone.save'), onclick: () => save() });
+      setSaveEnabled = (on) => (saveBtn.disabled = !on);
+      buttons = el('div', { class: 'cdp-buttons' }, el('button', { type: 'button', text: ext.t('phone.discard'), onclick: onDiscard }), saveBtn);
+    }
+    fill(root, el('div', { class: 'muted cdp-path', text: rel }), el('div', { class: `cdp-edit${buttons ? '' : ' top'}` }, status, host, buttons));
     const start = { text: draft ? draft.text : file.text, lang: file.lang, onChange: changed };
     editor = cm ? codeEditor(cm, host, start) : plainEditor(el, host, start);
+    // Without the buttons under it, the editor runs to the bottom of the screen.
+    const fit = () => {
+      if (buttons) return;
+      const top = host.getBoundingClientRect().top + window.scrollY;
+      host.style.height = `${Math.max(200, window.innerHeight - top)}px`;
+    };
+    fit();
+    window.addEventListener('resize', fit);
     ext.onLeave(() => {
+      window.removeEventListener('resize', fit);
       keep();
       editor.destroy();
     });

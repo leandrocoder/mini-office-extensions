@@ -56,6 +56,8 @@ With the [Remote](../remote/) extension, **Code** is in the phone's side menu to
   closing brackets and undo. The editor (about 1.2 MB) comes from the computer the first time and
   stays on the phone; it only downloads again when the extension updates it. If it cant load, the
   editor is a plain text box.
+- The file and the editor fill the screen from edge to edge, with the code in the same size (16px,
+  so iPhone doesnt zoom in when you type). **Discard** and **Save** sit in the top bar, where ✎ was.
 - **Save** writes the file and asks first when it changed on the computer after you opened it.
   Text you did not save stays while the page is open: the file shows **Not saved** and a dot in its
   folder, and **Discard** drops it.

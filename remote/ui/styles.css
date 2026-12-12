@@ -106,6 +106,12 @@ button.link.danger {
   color: var(--accent);
 }
 
+.top-actions {
+  display: flex;
+  gap: 6px;
+  flex: none;
+}
+
 .conn {
   width: 9px;
   height: 9px;
