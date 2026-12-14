@@ -2,6 +2,7 @@
 
 .rm-page {
   max-width: 620px;
+  margin: 0 auto;
   padding: 8px 4px 24px;
 }
 
@@ -31,11 +32,11 @@
 }
 
 .rm-link {
-  display: inline-flex;
+  display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
-  margin: 12px 0 4px;
+  gap: 8px;
+  margin: 16px 0 4px;
 }
 
 .rm-link img {

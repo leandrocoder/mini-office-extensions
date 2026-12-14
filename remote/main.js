@@ -13,7 +13,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { BrowserWindow, ipcMain } = require('electron');
+const { BrowserWindow, clipboard, ipcMain } = require('electron');
 const { createHub, newToken, newId } = require('./hub');
 const { createPush } = require('./push');
 const { createRemoteUi } = require('./ui');
@@ -228,6 +228,13 @@ module.exports = {
       ctx.storage.set('enabled', enabled);
       apply();
       return status();
+    });
+    // The link in the QR code, for a phone that cant scan it. It goes to the clipboard from here,
+    // so the token doesnt pass through the window.
+    ctx.handle('copyLink', () => {
+      if (!enabled || !win) return { error: 'off' };
+      clipboard.writeText(pageUrl());
+      return { ok: true };
     });
     // A new code: the phones paired with the old one lose the access, and their notifications.
     ctx.handle('rotate', () => {

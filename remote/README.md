@@ -8,7 +8,9 @@ phone screens (Tasks, Notes, Artifacts, Workflows, Code...) come along.
 
 Open the Remote screen on the left bar, turn on **Allow access from my phone** and scan the QR code
 with the phone camera. The page opens already paired, on Wi-Fi or mobile data, with nothing to
-install. On iPhone, **Share → Add to Home Screen** opens it like an app. The number on the icon is
+install. On iPhone, **Share → Add to Home Screen** opens it like an app.
+**Copy link** under the QR code puts the same link on the clipboard, for a phone that cant scan it.
+The link carries the access code, so send it only to your own phone. The number on the icon is
 how many phones are connected now.
 
 **Generate new code** swaps the access code: the phones paired with the old one are dropped right

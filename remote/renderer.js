@@ -50,7 +50,13 @@
           const img = el('img');
           img.src = status.qr;
           img.alt = t('remote.qrAlt');
-          link.append(img, el('span', 'rm-addr', status.page.replace(/^https?:\/\//, '')));
+          const copy = button('rm-copy', t('remote.copyLink'), async () => {
+            const res = await ext.invoke('copyLink');
+            const ok = res?.ok;
+            if (typeof ext.ui.toast === 'function') ext.ui.toast({ text: t(ok ? 'remote.linkCopied' : 'remote.copyFailed'), tone: ok ? undefined : 'error' });
+          });
+          copy.title = t('remote.copyHint');
+          link.append(img, el('span', 'rm-addr', status.page.replace(/^https?:\/\//, '')), copy);
           page.append(link);
         }
       }
