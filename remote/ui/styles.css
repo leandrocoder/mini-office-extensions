@@ -1501,6 +1501,54 @@ main.full-bleed {
   color: var(--muted);
 }
 
+.manage-off.error {
+  color: var(--danger);
+}
+
+.manage-update {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--accent);
+}
+
+.manage-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-top: 10px;
+}
+
+.manage-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.manage-toggle input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.manage-check {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 12px;
+  font-size: 13px;
+}
+
+.manage-group {
+  margin: 20px 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
 .manage-move {
   display: flex;
   flex-direction: column;

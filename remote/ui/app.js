@@ -1526,6 +1526,10 @@ function paintDrawer() {
 // MiniOfficePhone.extension({ render, summary, agentActions }). See WRITING-EXTENSIONS.md.
 
 let extList = []; // [{ id, name, description, icon, iconData, phone, official }]
+// Every installed one with its state, for Manage (null: an older app that doesnt send it).
+let extInstalled = null; // [{ id, name, ..., enabled, active, error, builtIn, fromRepo, update, self }]
+let extStore = null; // { busy, checkedAt, error }: the look at the repos for updates
+const extBusy = new Set(); // ids with an action running from this phone
 const extUi = new Map(); // id -> { hash, def, strings, css, error }
 let registering = null; // the entry a phone.js that is loading registers into
 let scriptQueue = Promise.resolve();
@@ -1553,12 +1557,19 @@ function saveOrder(ids) {
 }
 
 let extListBusy = null;
+let extListAgain = false; // something changed while the list was on its way: read it once more
 async function loadExtensions() {
-  if (extListBusy) return extListBusy;
+  if (extListBusy) {
+    extListAgain = true;
+    return extListBusy;
+  }
+  extListAgain = false;
   extListBusy = (async () => {
     const res = await api('/api/extensions');
     if (res.error) return;
     extList = res.items || [];
+    extInstalled = Array.isArray(res.installed) ? res.installed : null;
+    extStore = res.store || null;
     for (const id of [...extUi.keys()]) if (!extList.some((x) => x.id === id && x.phone)) dropExtUi(id);
     await Promise.all(extList.filter((x) => x.phone).map((x) => loadExtUi(x.id)));
     if (drawerOpen) {
@@ -1575,6 +1586,7 @@ async function loadExtensions() {
     return await extListBusy;
   } finally {
     extListBusy = null;
+    if (extListAgain) loadExtensions();
   }
 }
 
@@ -1841,6 +1853,7 @@ let repoBox = null; // { input, result, picked, busy }
 function renderManage() {
   if (route.name !== 'manage') return;
   const items = orderedExtensions();
+  const info = new Map((extInstalled || []).map((x) => [x.id, x]));
   const move = (id, by) => {
     const ids = orderedExtensions().map((x) => x.id);
     const i = ids.indexOf(id);
@@ -1852,17 +1865,8 @@ function renderManage() {
   };
   const phoneCount = items.filter((x) => x.phone).length;
   const rows = items.map((x, i) =>
-    el(
-      'div',
-      { class: `manage-row${x.phone ? '' : ' off'}` },
-      extIcon(x, 'ext-icon big'),
-      el(
-        'div',
-        { class: 'manage-text' },
-        el('div', { class: 'manage-name' }, el('span', { text: x.name }), x.official ? el('span', { class: 'prof', text: t('remote.official') }) : null),
-        el('div', { class: 'manage-desc', text: x.description || '' }),
-        x.phone ? null : el('div', { class: 'manage-off', text: t('remote.desktopOnly') }),
-      ),
+    manageRow(
+      { ...x, ...info.get(x.id) },
       x.phone
         ? el(
             'div',
@@ -1873,7 +1877,118 @@ function renderManage() {
         : null,
     ),
   );
-  fill(view, el('p', { class: 'muted manage-hint', text: t('remote.manageHint') }), items.length ? rows : el('div', { class: 'empty', text: t('remote.noExtensions') }), repoSection());
+  // Not in the side menu: the ones turned off (or that failed to start), and Remote itself.
+  const running = new Set(items.map((x) => x.id));
+  const rest = (extInstalled || []).filter((x) => !running.has(x.id)).sort((a, b) => Number(a.self) - Number(b.self) || a.name.localeCompare(b.name));
+  const offRows = rest.map((x) => manageRow(x, null));
+  const empty = !items.length && !rest.length;
+  fill(
+    view,
+    checkUpdatesBar(),
+    el('p', { class: 'muted manage-hint', text: t('remote.manageHint') }),
+    empty ? el('div', { class: 'empty', text: t('remote.noExtensions') }) : rows,
+    offRows.length ? el('h3', { class: 'manage-group', text: t('remote.extOffGroup') }) : null,
+    offRows,
+    repoSection(),
+  );
+}
+
+// "Check for updates" and when the computer last looked (older apps dont send it).
+function checkUpdatesBar() {
+  if (!extStore) return null;
+  const busy = !!extStore.busy;
+  const when = extStore.checkedAt ? t('remote.extCheckedAt', { time: timeAgo(extStore.checkedAt) }) : '';
+  return el(
+    'div',
+    { class: 'manage-check' },
+    el('span', { class: 'muted', text: busy ? t('remote.extChecking') : when }),
+    el('button', { type: 'button', class: 'small', disabled: busy || undefined, onclick: checkUpdates, text: t('remote.extCheck') }),
+  );
+}
+
+async function checkUpdates() {
+  extStore = { ...extStore, busy: 'check' };
+  renderManage();
+  const res = await act('/api/extensions/check', {});
+  if (res.error) extStore = { ...extStore, busy: null };
+  renderManage(); // the computer sends 'extensions' while it looks and when it is done
+}
+
+// One extension in Manage: what it is, its state and its actions. side: the order arrows.
+function manageRow(x, side) {
+  const busy = extBusy.has(x.id);
+  const state = x.self
+    ? t('remote.extSelf')
+    : x.error
+      ? t('extensions.error', { detail: x.error })
+      : x.enabled === false
+        ? t('remote.extIsOff')
+        : !x.phone
+          ? t('remote.desktopOnly')
+          : '';
+  const actions = extInstalled
+    ? el(
+        'div',
+        { class: 'manage-actions' },
+        x.self || x.valid === false
+          ? null
+          : el(
+              'label',
+              { class: 'manage-toggle' },
+              el('input', { type: 'checkbox', checked: x.enabled !== false || undefined, disabled: busy || undefined, onchange: (e) => setExtEnabled(x, e.target.checked) }),
+              el('span', { text: t('remote.extOn') }),
+            ),
+        x.update ? el('button', { type: 'button', class: 'small primary', disabled: busy || undefined, onclick: () => updateExt(x), text: busy ? '…' : t('remote.extUpdate') }) : null,
+        x.self || x.builtIn ? null : el('button', { type: 'button', class: 'link danger', disabled: busy || undefined, onclick: () => uninstallExt(x), text: t('remote.extUninstall') }),
+      )
+    : null;
+  return el(
+    'div',
+    { class: `manage-row${x.phone && x.active !== false ? '' : ' off'}` },
+    extIcon(x, 'ext-icon big'),
+    el(
+      'div',
+      { class: 'manage-text' },
+      el(
+        'div',
+        { class: 'manage-name' },
+        el('span', { text: x.name }),
+        x.official ? el('span', { class: 'prof', text: t('remote.official') }) : null,
+        x.version ? el('span', { class: 'prof', text: x.version }) : null,
+      ),
+      el('div', { class: 'manage-desc', text: x.description || '' }),
+      x.update ? el('div', { class: 'manage-update', text: t('remote.extHasUpdate') }) : null,
+      state ? el('div', { class: `manage-off${x.error ? ' error' : ''}`, text: state }) : null,
+      actions,
+    ),
+    side,
+  );
+}
+
+// Runs an action on one extension, with its buttons off meanwhile, and reads the list again.
+async function extAction(x, path, body, okText) {
+  if (extBusy.has(x.id)) return null;
+  extBusy.add(x.id);
+  renderManage();
+  const res = await api(path, { id: x.id, ...body });
+  extBusy.delete(x.id);
+  if (res.error) toast(res.error === 'self' ? t('remote.err.self') : storeError(res), true);
+  else if (okText) toast(okText);
+  await loadExtensions();
+  renderManage();
+  return res;
+}
+
+const setExtEnabled = (x, on) => extAction(x, '/api/extensions/enable', { on }, t(on ? 'remote.extTurnedOn' : 'remote.extTurnedOff', { name: x.name }));
+
+async function updateExt(x) {
+  // Updating Remote restarts it: the connection drops and the page comes back with the new UI.
+  await extAction(x, '/api/extensions/update', {}, t(x.self ? 'remote.extUpdatingSelf' : 'remote.extUpdated', { name: x.name }));
+}
+
+function uninstallExt(x) {
+  if (!confirm(t('remote.extUninstallConfirm', { name: x.name }))) return;
+  extAction(x, '/api/extensions/uninstall', {}, t('remote.extUninstalled', { name: x.name }));
 }
 
 function repoSection() {
