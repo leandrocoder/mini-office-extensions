@@ -146,7 +146,7 @@
       ]);
       const theme = cm.EditorView.theme(
         {
-          '&': { height: '100%', color: 'var(--text)', backgroundColor: 'var(--bg)', fontSize: '13px' },
+          '&': { height: '100%', color: 'var(--text)', backgroundColor: 'var(--bg)', fontSize: '12px' },
           '.cm-scroller': { fontFamily: "'SF Mono', Menlo, Consolas, monospace", lineHeight: '1.55' },
           '.cm-content': { caretColor: '#e6e8ec' },
           '.cm-cursor, .cm-dropCursor': { borderLeftColor: '#e6e8ec' },

@@ -224,7 +224,7 @@ button.cd-crumb:hover {
   margin: 0 auto;
   padding: 22px 28px 60px;
   line-height: 1.6;
-  font-size: 14px;
+  font-size: 13px;
   user-select: text;
 }
 
@@ -353,7 +353,7 @@ button.cd-crumb:hover {
 
 .cd-md pre code {
   padding: 0;
-  font-size: 12.5px;
+  font-size: 12px;
   line-height: 1.5;
   color: var(--text);
   background: none;
