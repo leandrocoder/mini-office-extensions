@@ -97,9 +97,13 @@ MiniOffice.extension((ext) => {
 
   // show: open the Workflows tab to follow the run (the agent page has its own buttons).
   // current: the agent it is started from; by default the open conversation.
-  async function start(cwd, id, { show = true, current = openAgent(cwd)?.id } = {}) {
-    const res = await ext.invoke('run', cwd, id, current || null);
-    flashText = !res?.error || res.error === 'running' ? '' : res.error === 'noCurrent' ? t('error.noCurrent') : t('error.start');
+  // inputs: the values of the workflow's form. A workflow with a form asks for them first.
+  async function start(cwd, id, { show = true, current = openAgent(cwd)?.id, inputs } = {}) {
+    const wfSaved = (workflows.get(cwd) || []).find((w) => w.id === id);
+    if (wfSaved?.inputs?.length && !inputs) return askForm(cwd, wfSaved, (values) => start(cwd, id, { show, current, inputs: values }));
+    const res = await ext.invoke('run', cwd, id, current || null, inputs || null);
+    const errorText = { noCurrent: t('error.noCurrent'), missingInput: t('error.missingInput') };
+    flashText = !res?.error || res.error === 'running' ? '' : errorText[res.error] || t('error.start');
     // Started from the agent page the screen doesnt open, so the error goes in a toast.
     if (flashText && toast) {
       const wf = (workflows.get(cwd) || []).find((w) => w.id === id);
@@ -201,6 +205,86 @@ MiniOffice.extension((ext) => {
     toast({ tone: state.state === 'done' ? 'ok' : state.state === 'cancelled' ? 'info' : 'error', icon: state.state === 'cancelled' ? '■' : undefined, text, detail, actions });
   }
 
+  // ---------- Run form ----------
+
+  // The form of a workflow, asked when it runs. Last values per workflow, so running it again
+  // starts from what was typed (the session only).
+  const lastValues = new Map(); // key -> { name: value }
+  const formModal = el('div', 'modal hidden wf-form-modal');
+  document.body.append(formModal);
+  ext.onDispose(() => formModal.remove());
+  let closeForm = null;
+
+  function askForm(cwd, wf, onRun) {
+    closeForm?.();
+    const last = lastValues.get(key(cwd, wf.id)) || {};
+    const form = el('form', 'dialog wf-form');
+    form.autocomplete = 'off';
+    form.append(el('h2', '', `▶ ${wf.name}`));
+    const fields = wf.inputs.map((f, i) => {
+      const id = `wf-form-${i}`;
+      const label = el('label', 'wf-form-label', f.required ? `${f.label} *` : f.label);
+      label.htmlFor = id;
+      const control = el(f.type === 'long' ? 'textarea' : 'input', 'wf-form-input');
+      control.id = id;
+      if (f.type === 'long') control.rows = 4;
+      else control.type = 'text';
+      control.value = last[f.name] ?? f.default ?? '';
+      control.placeholder = f.default ? t('form.defaultIs', { value: f.default.split('\n')[0] }) : '';
+      control.spellcheck = f.type === 'long';
+      // Enter runs from a one-line field; ⌘Enter from anywhere.
+      control.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey)) {
+          ev.preventDefault();
+          form.requestSubmit();
+        }
+      });
+      form.append(label, control);
+      return { f, control };
+    });
+    const flash = el('p', 'hub-flash error');
+    const actions = el('div', 'form-actions');
+    const cancel = button('', t('cancel'), () => closeForm());
+    const run = el('button', 'primary', `▶ ${t('run')}`);
+    run.type = 'submit';
+    actions.append(el('span', 'spacer'), cancel, run);
+    form.append(flash, actions);
+    form.addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      const values = {};
+      for (const { f, control } of fields) {
+        const v = control.value.trim();
+        if (f.required && !v && !f.default) {
+          flash.textContent = t('form.required', { label: f.label });
+          control.focus();
+          return;
+        }
+        values[f.name] = v;
+      }
+      lastValues.set(key(cwd, wf.id), values);
+      closeForm();
+      onRun(values);
+    });
+    const onKey = (ev) => {
+      if (ev.key !== 'Escape') return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      closeForm();
+    };
+    formModal.replaceChildren(form);
+    formModal.classList.remove('hidden');
+    document.addEventListener('keydown', onKey, true);
+    closeForm = () => {
+      document.removeEventListener('keydown', onKey, true);
+      formModal.classList.add('hidden');
+      formModal.replaceChildren();
+      closeForm = null;
+    };
+    fields[0]?.control.focus();
+  }
+  formModal.addEventListener('mousedown', (ev) => ev.target === formModal && closeForm?.());
+  ext.onDispose(() => closeForm?.());
+
   // ---------- List ----------
 
   // ---------- Side bar: the offices ----------
@@ -284,6 +368,17 @@ MiniOffice.extension((ext) => {
       if (at) line.append(el('span', 'wf-schedule-next', t('schedule.next', { when: whenText(at) })));
       node.append(line);
     }
+    if (wf.inputs?.length) {
+      const line = el('div', 'wf-form-line');
+      line.append(el('span', 'wf-form-icon', '📝'));
+      for (const f of wf.inputs) {
+        const v = state?.inputs?.[f.name];
+        const chip = el('span', 'wf-form-chip', v ? `${f.label}: ${v.split('\n')[0]}` : f.label);
+        chip.title = v ? `${f.label}\n${v}` : `{{${f.name}}}`;
+        line.append(chip);
+      }
+      node.append(line);
+    }
     // How the last run ended, in one line under the name.
     if (state && state.state !== 'running') {
       const result = outcome(state);
@@ -332,6 +427,8 @@ MiniOffice.extension((ext) => {
       name: wf?.name || '',
       agent: wf?.agent || CURRENT,
       steps: wf ? wf.steps.map((s) => ({ ...s })) : [{ type: 'shell', command: '' }],
+      // The form: saved fields keep their name, new ones take it from the label.
+      inputs: (wf?.inputs || []).map((f) => ({ ...f })),
       // The schedule form keeps every field, so switching kinds doesnt lose what was typed.
       schedule: {
         kind: 'off',
@@ -382,6 +479,8 @@ MiniOffice.extension((ext) => {
       else paintRunAsAvatar();
     });
     box.append(el('label', 'wf-label', t('agent.label')), runAsRow, el('p', 'hint', t('agent.hint')));
+
+    box.append(el('label', 'wf-label', t('form.label')), inputsForm(ed), el('p', 'hint', t('form.hint')));
 
     const steps = el('ol', 'wf-edit-steps');
     ed.steps.forEach((step, i) => {
@@ -448,6 +547,7 @@ MiniOffice.extension((ext) => {
       }),
     );
     box.append(adds, el('p', 'hint', t('outputHint')));
+    if (ed.inputs.some((f) => f.label.trim())) box.append(el('p', 'hint', t('form.stepsHint', { names: ed.inputs.filter((f) => f.label.trim()).map((f) => `{{${fieldName(f)}}}`).join(' ') })));
     box.append(el('label', 'wf-label', t('schedule.label')), scheduleForm(ed));
 
     const flash = el('p', 'hub-flash error');
@@ -469,8 +569,18 @@ MiniOffice.extension((ext) => {
           flash.textContent = t('error.scheduleCurrent');
           return;
         }
+        const inputs = ed.inputs.filter((f) => f.label.trim()).map((f) => ({ name: fieldName(f), label: f.label.trim(), type: f.type, required: !!f.required, default: f.default || '' }));
+        const names = inputs.map((f) => f.name);
+        if (names.some((n, i) => !n || n === 'output' || names.indexOf(n) !== i)) {
+          flash.textContent = t('error.formNames');
+          return;
+        }
+        if (schedule && inputs.some((f) => f.required && !f.default.trim())) {
+          flash.textContent = t('error.scheduleForm');
+          return;
+        }
         const others = workflows.get(ed.cwd) || [];
-        const mine = { id: ed.id || undefined, name: ed.name.trim(), agent: ed.agent, steps: filled, ...(schedule ? { schedule } : {}) };
+        const mine = { id: ed.id || undefined, name: ed.name.trim(), agent: ed.agent, inputs, steps: filled, ...(schedule ? { schedule } : {}) };
         await save(ed.cwd, ed.id ? others.map((w) => (w.id === ed.id ? mine : w)) : [...others, mine]);
         closeEditor();
       }),
@@ -478,6 +588,72 @@ MiniOffice.extension((ext) => {
     box.append(flash, foot);
     body.replaceChildren(box);
     if (!ed.name && !ed.id) name.focus();
+  }
+
+  // Same as slugName in runner.js: "PR link" -> "pr_link".
+  const slug = (v) =>
+    String(v || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .replace(/^(\d)/, 'n$1')
+      .slice(0, 30);
+  const fieldName = (f) => f.name || slug(f.label);
+
+  // The fields asked when the workflow runs: label, one line or several, required, default.
+  function inputsForm(ed) {
+    const wrap = el('div', 'wf-inputs');
+    ed.inputs.forEach((f, i) => {
+      const row = el('div', 'wf-input-row');
+      const label = el('input', 'wf-input wf-input-label');
+      label.type = 'text';
+      label.placeholder = t('form.labelPlaceholder');
+      label.value = f.label;
+      const chip = el('code', 'wf-input-name', f.label.trim() ? `{{${fieldName(f)}}}` : '');
+      chip.title = t('form.nameTitle');
+      label.addEventListener('input', () => {
+        f.label = label.value;
+        chip.textContent = f.label.trim() ? `{{${fieldName(f)}}}` : '';
+      });
+      const type = el('select', 'wf-select');
+      for (const v of ['text', 'long']) {
+        const o = el('option', '', t(`form.type.${v}`));
+        o.value = v;
+        o.selected = (f.type || 'text') === v;
+        type.append(o);
+      }
+      type.addEventListener('change', () => (f.type = type.value));
+      const req = el('label', 'wf-input-req');
+      const box = el('input');
+      box.type = 'checkbox';
+      box.checked = !!f.required;
+      box.addEventListener('change', () => (f.required = box.checked));
+      req.append(box, document.createTextNode(` ${t('form.required.label')}`));
+      const def = el('input', 'wf-input wf-input-default');
+      def.type = 'text';
+      def.placeholder = t('form.defaultPlaceholder');
+      def.value = f.default || '';
+      def.addEventListener('input', () => (f.default = def.value));
+      const del = button('wf-icon', '×', () => {
+        ed.inputs.splice(i, 1);
+        paintEditor();
+      }, t('form.remove'));
+      const top = el('div', 'wf-row');
+      top.append(label, chip, type, req, del);
+      row.append(top, def);
+      wrap.append(row);
+    });
+    wrap.append(
+      button('hub-action', `+ ${t('form.add')}`, () => {
+        ed.inputs.push({ label: '', type: 'text', required: true, default: '' });
+        paintEditor();
+        const inputs = body?.querySelectorAll('.wf-input-label');
+        inputs?.[inputs.length - 1]?.focus();
+      }),
+    );
+    return wrap;
   }
 
   // What the schedule form becomes when saved: null (off), a schedule, or { error }.

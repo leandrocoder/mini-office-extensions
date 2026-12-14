@@ -89,5 +89,22 @@
   "error.scheduleDays": "Pick at least one day of the week.",
   "error.scheduleEvery": "The interval must be a number from 1 to 999.",
   "error.scheduleAgent": "The scheduled run didn't start: the workflow needs an agent. Pick one in Runs as.",
-  "phone.scheduled": "scheduled"
+  "phone.scheduled": "scheduled",
+  "form.label": "Form (asked when it runs)",
+  "form.hint": "Each field is asked in a form when the workflow runs, for example the link of a PR or a Slack message. Use {{name}} in the steps: an agent request gets the value as it is, a terminal command gets it quoted (also in the MINI_OFFICE_INPUT_NAME variable).",
+  "form.stepsHint": "Form fields you can use in the steps: {names}",
+  "form.labelPlaceholder": "Field, e.g. PR link or Slack message",
+  "form.nameTitle": "Put this in a step to use the value",
+  "form.type.text": "One line",
+  "form.type.long": "Several lines",
+  "form.required.label": "Required",
+  "form.defaultPlaceholder": "Default value (optional)",
+  "form.remove": "Remove field",
+  "form.add": "Form field",
+  "form.defaultIs": "Default: {value}",
+  "form.required": "Fill in \"{label}\".",
+  "error.missingInput": "A required field of the form is empty.",
+  "error.formNames": "Two form fields have the same name, or one is called \"output\". Change their labels.",
+  "error.scheduleForm": "A scheduled run has nobody to fill the form: give every required field a default value, or turn the schedule off.",
+  "phone.err.missingInput": "A required field of the form is empty."
 }

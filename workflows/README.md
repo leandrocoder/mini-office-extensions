@@ -31,6 +31,30 @@ Agent: Fix the failing tests: {{output}}
 npm test
 ```
 
+## Form
+
+A workflow can ask for some values each time it runs, in a form. Add the fields under **Form** in
+the editor: a label, one line or several, required or not, and a default value. **Run** (on the
+screen, the agent page, the palette or the phone) opens the form first, and the run starts when you
+fill it in. The form starts with what you typed last time.
+
+Each field has a name made from its label (`PR link` becomes `pr_link`), shown next to it. Use
+`{{name}}` in the steps:
+
+- In an agent request the value goes in as it is.
+- In a terminal command `{{name}}` becomes a quoted variable (`"$MINI_OFFICE_INPUT_PR_LINK"`), so the
+  value is never read as shell code. The variable is there in every command too. On Windows
+  (`cmd.exe`) the quotes, `%` and line breaks of the value become spaces.
+
+```
+Form: PR link or Slack request (required)
+gh pr diff {{pr_link_or_slack_request}}
+Agent: Review this PR ({{pr_link_or_slack_request}}) and list what to fix: {{output}}
+```
+
+The card shows the fields, and after a run the values it used. A scheduled run has nobody to fill
+the form, so a workflow with a schedule needs a default value in every required field.
+
 ## Who runs it
 
 Each workflow has a **Runs as** agent:

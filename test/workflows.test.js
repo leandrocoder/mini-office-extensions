@@ -230,3 +230,71 @@ test('main runs a scheduled workflow when it is due, as its agent, and plans the
   assert.equal(awake, false);
   handlers.dispose();
 });
+
+const { cleanInputs, readInputs, fillCommand } = require('../workflows/runner');
+
+test('cleanInputs makes names from labels and drops broken or repeated fields', () => {
+  const inputs = cleanInputs([
+    { label: 'Link da PR ou Slack', required: true },
+    { label: 'Notes', type: 'long', default: ' none ' },
+    { label: 'Again', name: 'link_da_pr_ou_slack' },
+    { label: 'Reserved', name: 'output' },
+    { label: '', name: 'empty' },
+    { label: 'Odd type', type: 'html' },
+  ]);
+  assert.deepStrictEqual(inputs, [
+    { name: 'link_da_pr_ou_slack', label: 'Link da PR ou Slack', type: 'text', required: true },
+    { name: 'notes', label: 'Notes', type: 'long', required: false, default: 'none' },
+    { name: 'odd_type', label: 'Odd type', type: 'text', required: false },
+  ]);
+});
+
+test('readInputs uses defaults and refuses an empty required field', () => {
+  const wf = { inputs: [{ name: 'pr', label: 'PR', required: true }, { name: 'notes', label: 'Notes', default: 'none' }] };
+  assert.deepStrictEqual(readInputs(wf, { pr: ' https://x/pull/1 ' }), { values: { pr: 'https://x/pull/1', notes: 'none' } });
+  assert.deepStrictEqual(readInputs(wf, { pr: '  ' }), { error: 'missingInput', input: 'pr' });
+  assert.deepStrictEqual(readInputs({}, null), { values: {} });
+});
+
+test('fillCommand puts a quoted variable in the command, never the value', () => {
+  assert.strictEqual(fillCommand('gh pr view {{pr}}', { pr: '$(rm -rf ~)' }, 'darwin'), 'gh pr view "$MINI_OFFICE_INPUT_PR"');
+  assert.strictEqual(fillCommand('echo {{pr}}', { pr: 'x' }, 'win32'), 'echo "%MINI_OFFICE_INPUT_PR%"');
+});
+
+test('a run fills the form values in requests and commands', async () => {
+  const calls = [];
+  const runner = createRunner({
+    platform: 'linux',
+    runShell: async (cwd, command, { env }) => {
+      calls.push({ command, value: env.MINI_OFFICE_INPUT_PR });
+      return { code: 0, output: 'diff' };
+    },
+    askAgent: async (agentId, prompt) => {
+      calls.push({ prompt });
+      return { output: 'ok' };
+    },
+  });
+  const wf = {
+    id: 'w',
+    name: 'Review',
+    steps: [
+      { type: 'shell', command: 'gh pr diff {{pr}}' },
+      { type: 'claude', agentId: 'a', prompt: 'Review {{pr}}: {{output}}' },
+    ],
+  };
+  const res = await runner.run('/x', wf, { inputs: { pr: 'https://x/pull/1' } });
+  assert.strictEqual(res.state, 'done');
+  assert.deepStrictEqual(calls, [
+    { command: 'gh pr diff "$MINI_OFFICE_INPUT_PR"', value: 'https://x/pull/1' },
+    { prompt: 'Review https://x/pull/1: diff' },
+  ]);
+  assert.deepStrictEqual(runner.list('/x')[0].inputs, { pr: 'https://x/pull/1' });
+});
+
+test('cleanWorkflows drops the schedule when the form needs someone to fill it', () => {
+  const base = { name: 'w', agent: 'a', steps: [{ type: 'shell', command: 'x' }], schedule: { kind: 'daily', time: '09:00' } };
+  const [needs] = cleanWorkflows([{ ...base, inputs: [{ label: 'PR', required: true }] }], ['a']);
+  assert.strictEqual(needs.schedule, undefined);
+  const [ok] = cleanWorkflows([{ ...base, inputs: [{ label: 'PR', required: true, default: 'main' }] }], ['a']);
+  assert.ok(ok.schedule);
+});

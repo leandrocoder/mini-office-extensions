@@ -89,5 +89,22 @@
   "error.scheduleDays": "Elige al menos un día de la semana.",
   "error.scheduleEvery": "El intervalo debe ser un número de 1 a 999.",
   "error.scheduleAgent": "La ejecución programada no empezó: el workflow necesita un agente. Elige uno en Ejecutado por.",
-  "phone.scheduled": "programado"
+  "phone.scheduled": "programado",
+  "form.label": "Formulario (se pide al ejecutar)",
+  "form.hint": "Cada campo se pide en un formulario cuando el workflow se ejecuta, por ejemplo el link de un PR o de un mensaje de Slack. Usa {{nombre}} en los pasos: un pedido a un agente recibe el valor tal cual, un comando de terminal lo recibe entre comillas (y también en la variable MINI_OFFICE_INPUT_NOMBRE).",
+  "form.stepsHint": "Campos del formulario que puedes usar en los pasos: {names}",
+  "form.labelPlaceholder": "Campo, ej.: Link del PR o mensaje de Slack",
+  "form.nameTitle": "Pon esto en un paso para usar el valor",
+  "form.type.text": "Una línea",
+  "form.type.long": "Varias líneas",
+  "form.required.label": "Obligatorio",
+  "form.defaultPlaceholder": "Valor por defecto (opcional)",
+  "form.remove": "Quitar campo",
+  "form.add": "Campo del formulario",
+  "form.defaultIs": "Por defecto: {value}",
+  "form.required": "Completa \"{label}\".",
+  "error.missingInput": "Un campo obligatorio del formulario está vacío.",
+  "error.formNames": "Dos campos del formulario tienen el mismo nombre, o uno se llama \"output\". Cambia sus nombres.",
+  "error.scheduleForm": "Una ejecución programada no tiene quién complete el formulario: da un valor por defecto a cada campo obligatorio, o apaga la programación.",
+  "phone.err.missingInput": "Un campo obligatorio del formulario está vacío."
 }

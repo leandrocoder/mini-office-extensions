@@ -442,3 +442,95 @@
 .wf-sched-warn {
   color: var(--danger, #e5534b);
 }
+
+/* ---------- Form (asked when the workflow runs) ---------- */
+
+.wf-inputs {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: flex-start;
+}
+
+.wf-input-row {
+  align-self: stretch;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0 8px 8px;
+}
+
+.wf-input-row .wf-row {
+  align-items: center;
+  flex-wrap: nowrap;
+}
+
+.wf-input-row .wf-input-label {
+  flex: 1;
+  min-width: 0;
+}
+
+.wf-input-row .wf-input-default {
+  margin-top: 6px;
+}
+
+.wf-input-name {
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--accent);
+  user-select: all;
+}
+
+.wf-input-req {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.wf-form-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  margin: 4px 0 2px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.wf-form-chip {
+  max-width: 360px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 1px 7px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.wf-form {
+  width: min(480px, calc(100vw - 48px));
+}
+
+.wf-form .wf-form-label {
+  display: block;
+}
+
+.wf-form .wf-form-input {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.wf-form textarea.wf-form-input {
+  resize: vertical;
+}
+
+.wf-form .hub-flash:empty {
+  display: none;
+}
+
+.wf-form .form-actions {
+  margin-top: 16px;
+}

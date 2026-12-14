@@ -13,9 +13,11 @@
     return wf.steps.some((s) => s.type === 'claude' && (s.agentId === CURRENT || (s.agentId === WORKFLOW && runsAsCurrent)));
   };
 
-  async function run(ext, cwd, wf, agentId = null) {
+  // A workflow with a form opens it first (the 'form' screen); its Run button comes back here.
+  async function run(ext, cwd, wf, agentId = null, inputs = null) {
+    if (wf.inputs?.length && !inputs) return ext.go('form', { id: wf.id, agentId });
     try {
-      const res = await ext.call('run', cwd, wf.id, agentId);
+      const res = await ext.call('run', cwd, wf.id, agentId, inputs);
       if (res?.error) return ext.toast(ext.t(`phone.err.${res.error}`) === `phone.err.${res.error}` ? ext.t('error.start') : ext.t(`phone.err.${res.error}`), true);
       ext.toast(ext.t('phone.started', { name: wf.name }));
     } catch (err) {
@@ -83,7 +85,56 @@
     );
   }
 
+  // The workflow's form: one field per input, Run on the top bar.
+  async function renderForm(ext) {
+    const { el, fill, root } = ext;
+    const { id, agentId } = ext.params;
+    fill(root, ext.spinner());
+    let wf;
+    try {
+      wf = (await ext.call('list', ext.office)).find((w) => w.id === id);
+    } catch (err) {
+      return ext.live() && fill(root, ext.empty(ext.errorText(err)));
+    }
+    if (!ext.live()) return;
+    if (!wf) return fill(root, ext.empty(ext.t('phone.err.notFound')));
+    ext.setTitle(wf.name);
+    const controls = (wf.inputs || []).map((f) => {
+      const control =
+        f.type === 'long'
+          ? el('textarea', { rows: 5, placeholder: f.default || '' })
+          : el('input', { type: 'text', placeholder: f.default || '', autocomplete: 'off', autocapitalize: 'off' });
+      return { f, control };
+    });
+    const submit = async () => {
+      const values = {};
+      for (const { f, control } of controls) {
+        const v = control.value.trim();
+        if (f.required && !v && !f.default) {
+          control.focus();
+          return ext.toast(ext.t('form.required', { label: f.label }), true);
+        }
+        values[f.name] = v;
+      }
+      const agent = agentId ? ext.agent(agentId) : null;
+      await run(ext, ext.office, wf, agent ? agent.id : null, values);
+      ext.back();
+    };
+    ext.actions([{ label: `▶ ${ext.t('run')}`, primary: true, onclick: submit }]);
+    fill(
+      root,
+      el(
+        'form',
+        { class: 'agent-form wf-phone-form', onsubmit: (ev) => (ev.preventDefault(), submit()) },
+        controls.map(({ f, control }) => ext.field(f.required ? `${f.label} *` : f.label, control, f.default ? ext.t('form.defaultIs', { value: f.default.split('\n')[0] }) : '')),
+        el('div', { class: 'form-actions' }, el('button', { type: 'submit', class: 'primary', text: `▶ ${ext.t('run')}` })),
+      ),
+    );
+    controls[0]?.control.focus();
+  }
+
   async function renderMain(ext) {
+    if (ext.view === 'form') return renderForm(ext);
     const { el, fill, root } = ext;
     let list = [];
     let runs = [];

@@ -1,7 +1,7 @@
 // Workflows extension, main process part: keeps the workflows of each office in the
 // extension storage and runs them with ctx.shell.run and ctx.agents.ask. Scheduled workflows run
 // by themselves while the app is open (schedule.js).
-const { cleanWorkflows, createRunner, resolveAgents } = require('./runner');
+const { cleanWorkflows, createRunner, readInputs, resolveAgents } = require('./runner');
 const { nextRun } = require('./schedule');
 
 const KEY = 'workflows'; // storage: { [cwd]: [workflow] }
@@ -77,12 +77,17 @@ function activate(ctx) {
         changed.add(cwd);
         if (runner.isRunning(cwd, wf.id)) continue;
         const { wf: ready, error } = resolveAgents(wf, null);
+        const form = readInputs(wf, {});
+        if (form.error) {
+          ctx.log('scheduled run skipped', wf.name, form.error);
+          continue;
+        }
         if (error) {
           ctx.log('scheduled run skipped', wf.name, error);
           ctx.notify(`${ctx.offices.get(cwd)?.name || ''}: ${wf.name}`, ctx.t('error.scheduleAgent'));
           continue;
         }
-        runner.run(cwd, ready, { by: 'schedule' }).catch((err) => ctx.log('scheduled run failed', err));
+        runner.run(cwd, ready, { by: 'schedule', inputs: form.values }).catch((err) => ctx.log('scheduled run failed', err));
       }
     }
     for (const cwd of changed) sendNext(cwd);
@@ -105,15 +110,17 @@ function activate(ctx) {
   });
 
   // currentId: the agent it was started from (its page, or the open conversation). Only an
-  // agent of this office counts.
-  ctx.handle('run', (cwd, id, currentId) => {
+  // agent of this office counts. inputs: the values of the workflow's form ({ name: value }).
+  ctx.handle('run', (cwd, id, currentId, inputs) => {
     const saved = forOffice(cwd).find((w) => w.id === id);
     if (!saved) return { error: 'notFound' };
     if (runner.isRunning(cwd, id)) return { error: 'running' };
     const current = ctx.agents.list(cwd).some((a) => a.id === currentId) ? currentId : null;
+    const form = readInputs(saved, inputs);
+    if (form.error) return form;
     const { wf, error } = resolveAgents(saved, current);
     if (error) return { error };
-    runner.run(cwd, wf).catch((err) => ctx.log('run failed', err));
+    runner.run(cwd, wf, { inputs: form.values }).catch((err) => ctx.log('run failed', err));
     return { ok: true };
   });
 

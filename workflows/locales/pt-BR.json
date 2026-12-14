@@ -89,5 +89,22 @@
   "error.scheduleDays": "Escolha pelo menos um dia da semana.",
   "error.scheduleEvery": "O intervalo precisa ser um número de 1 a 999.",
   "error.scheduleAgent": "A execução agendada não começou: o workflow precisa de um agente. Escolha um em Executado por.",
-  "phone.scheduled": "agendado"
+  "phone.scheduled": "agendado",
+  "form.label": "Formulário (pedido ao rodar)",
+  "form.hint": "Cada campo é pedido num formulário quando o workflow roda, por exemplo o link de uma PR ou de uma mensagem do Slack. Use {{nome}} nos passos: um pedido a agente recebe o valor como está, um comando do terminal recebe entre aspas (e também na variável MINI_OFFICE_INPUT_NOME).",
+  "form.stepsHint": "Campos do formulário que você pode usar nos passos: {names}",
+  "form.labelPlaceholder": "Campo, ex.: Link da PR ou mensagem do Slack",
+  "form.nameTitle": "Coloque isto num passo para usar o valor",
+  "form.type.text": "Uma linha",
+  "form.type.long": "Várias linhas",
+  "form.required.label": "Obrigatório",
+  "form.defaultPlaceholder": "Valor padrão (opcional)",
+  "form.remove": "Remover campo",
+  "form.add": "Campo do formulário",
+  "form.defaultIs": "Padrão: {value}",
+  "form.required": "Preencha \"{label}\".",
+  "error.missingInput": "Um campo obrigatório do formulário está vazio.",
+  "error.formNames": "Dois campos do formulário têm o mesmo nome, ou um se chama \"output\". Mude os nomes.",
+  "error.scheduleForm": "Uma execução agendada não tem quem preencha o formulário: dê um valor padrão a todo campo obrigatório, ou desligue o agendamento.",
+  "phone.err.missingInput": "Um campo obrigatório do formulário está vazio."
 }
