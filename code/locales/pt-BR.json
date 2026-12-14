@@ -52,5 +52,20 @@
   "phone.saveFailed": "Não foi possível salvar o arquivo.",
   "phone.sumOne": "1 repositório",
   "phone.sumMany": "{n} repositórios",
-  "phone.loadingEditor": "Carregando o editor…"
+  "phone.loadingEditor": "Carregando o editor…",
+  "search.find": "Buscar",
+  "search.replace": "Substituir",
+  "search.next": "próximo",
+  "search.previous": "anterior",
+  "search.all": "todos",
+  "search.matchCase": "maiúsculas",
+  "search.regexp": "regex",
+  "search.byWord": "palavra inteira",
+  "search.replaceOne": "substituir",
+  "search.replaceAll": "substituir tudo",
+  "search.close": "fechar",
+  "search.currentMatch": "resultado atual",
+  "search.onLine": "na linha",
+  "search.replacedOne": "substituído o resultado na linha $",
+  "search.replacedAll": "$ resultados substituídos"
 }

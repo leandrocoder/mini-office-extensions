@@ -2,7 +2,9 @@
 // side bar and the notes of the selected one in the center: the list on the left (filter by
 // author), the open note on the right. A note opens rendered (tables, lists, code...); "Edit" (or
 // a double click) switches to the app's Markdown editor, and Esc or "View" goes back. An empty
-// note opens in the editor. Saves by itself a moment after you stop typing.
+// note opens in the editor. Saves by itself a moment after you stop typing. ⌘F (Ctrl+F) opens find
+// and replace (in the editor, so from the rendered note it switches to it), and the task list
+// checkboxes of the rendered note can be clicked.
 //
 // Also: who can edit what (the agents' access) at the bottom of the side bar, a box on the office
 // panel, "Notes…" in the agent's ⋯ menu, "Notes: <office>" in the palette (⌘P), and the offices
@@ -212,7 +214,9 @@ MiniOffice.extension((ext) => {
     const view = q('#notes-view');
     const top = view.scrollTop;
     const note = openNote();
-    view.innerHTML = note ? ext.ui.markdown(note.text) : '';
+    // Older apps have no toggleTask: their checkboxes stay disabled.
+    const opts = ext.ui.toggleTask ? { tasks: true } : undefined;
+    view.innerHTML = note ? ext.ui.markdown(note.text, opts) : '';
     view.scrollTop = keepScroll ? top : 0;
   }
 
@@ -229,9 +233,37 @@ MiniOffice.extension((ext) => {
   }
 
   q('#notes-mode').addEventListener('click', () => setEditing(!editing));
-  q('#notes-view').addEventListener('dblclick', () => setEditing(true));
-  // Esc in the editor goes back to the rendered note (the screen's escape hook, below).
+  q('#notes-view').addEventListener('dblclick', (ev) => {
+    if (!ev.target.closest('.md-task')) setEditing(true);
+  });
+  // A task checkbox of the rendered note: the [ ] / [x] in the text changes and saves.
+  q('#notes-view').addEventListener('change', (ev) => {
+    const box = ev.target.closest('input[data-task]');
+    const note = openNote();
+    if (!box || !note || !ext.ui.toggleTask) return;
+    const text = ext.ui.toggleTask(note.text, box.dataset.task, box.checked);
+    if (text === null) return renderView({ keepScroll: true });
+    editor.setValue(text);
+    onInput();
+  });
+  // ⌘F / Ctrl+F while the screen is open: find and replace in the editor.
+  function onFindKey(ev) {
+    const mod = ev.metaKey || ev.ctrlKey;
+    if (!mod || ev.altKey || ev.shiftKey || ev.key.toLowerCase() !== 'f') return;
+    if (!isShown() || !openNote() || !editor.openSearch) return;
+    // In the editor CodeMirror opens it by itself.
+    if (ev.target.closest?.('#notes .cm-editor')) return;
+    ev.preventDefault();
+    if (!editing) setEditing(true, { focus: false });
+    editor.openSearch();
+  }
+  document.addEventListener('keydown', onFindKey);
+  ext.onDispose(() => document.removeEventListener('keydown', onFindKey));
+  // Esc closes the find panel, then goes back from the editor to the rendered note (the screen's
+  // escape hook, below).
   function escape() {
+    // The find panel closes first.
+    if (editor.closeSearch?.()) return true;
     if (!editing || !openNote()?.text.trim()) return false;
     setEditing(false);
     q('#notes-view').focus();

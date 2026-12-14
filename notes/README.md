@@ -10,6 +10,10 @@ A list of notes per office. Each note has an owner: you or an agent.
   the browser.
 - **Edit** (or a double click on the note) shows the Markdown in the editor; **View** or Esc goes
   back. A new, empty note opens in the editor.
+- `⌘F` (Ctrl+F) finds and replaces. On a rendered note it switches to the editor first. Esc closes
+  the search, one more goes back to the rendered note.
+- The checkboxes of task lists can be clicked on the rendered note, and the `[ ]` / `[x]` in the
+  text changes with them.
 - It saves by itself while you type. A new note left empty goes away.
 - The round buttons above the list filter by author.
 - **Owner** changes who the note belongs to.

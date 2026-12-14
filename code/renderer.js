@@ -196,6 +196,8 @@
         cm.highlightActiveLine(),
         cm.highlightSelectionMatches(),
         cm.search({ top: true }),
+        // The find and replace panel (⌘F) in the app's language.
+        cm.EditorState.phrases.of(searchPhrases()),
         cm.keymap.of([
           { key: 'Mod-s', run: () => (save(), true), preventDefault: true },
           // Tab takes the suggestion when the list is open, else indents.
@@ -361,6 +363,17 @@
       // ⌘[ and ⌘] indent in the editor; the app would take them for Back/Forward.
       if (mod && (e.key === '[' || e.key === ']') && e.target.closest?.('.cm-editor')) e.stopPropagation();
     });
+
+    // CodeMirror's phrase keys of the find and replace panel -> our texts.
+    function searchPhrases() {
+      const keys = {
+        Find: 'find', Replace: 'replace', next: 'next', previous: 'previous', all: 'all',
+        'match case': 'matchCase', regexp: 'regexp', 'by word': 'byWord', replace: 'replaceOne',
+        'replace all': 'replaceAll', close: 'close', 'current match': 'currentMatch', 'on line': 'onLine',
+        'replaced match on line $': 'replacedOne', 'replaced $ matches': 'replacedAll',
+      };
+      return Object.fromEntries(Object.entries(keys).map(([k, key]) => [k, t(`search.${key}`)]));
+    }
 
     function label() {
       q('.cd-back').title = t('back');

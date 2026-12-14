@@ -399,6 +399,12 @@
   accent-color: var(--accent);
 }
 
+/* Clickable in the rendered note (newer apps); the label text toggles it too. */
+.nt-md .md-task:has(> input:not([disabled])),
+.nt-md .md-task input:not([disabled]) {
+  cursor: pointer;
+}
+
 .nt-md strong {
   color: #f0f1f4;
 }

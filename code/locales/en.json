@@ -52,5 +52,20 @@
   "phone.saveFailed": "Could not save the file.",
   "phone.sumOne": "1 repo",
   "phone.sumMany": "{n} repos",
-  "phone.loadingEditor": "Loading the editor…"
+  "phone.loadingEditor": "Loading the editor…",
+  "search.find": "Find",
+  "search.replace": "Replace",
+  "search.next": "next",
+  "search.previous": "previous",
+  "search.all": "all",
+  "search.matchCase": "match case",
+  "search.regexp": "regexp",
+  "search.byWord": "whole word",
+  "search.replaceOne": "replace",
+  "search.replaceAll": "replace all",
+  "search.close": "close",
+  "search.currentMatch": "current match",
+  "search.onLine": "on line",
+  "search.replacedOne": "replaced the match on line $",
+  "search.replacedAll": "replaced $ matches"
 }
