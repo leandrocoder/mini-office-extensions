@@ -133,7 +133,8 @@ module.exports = {
 - `id`, `dir`, `dataDir`, `appVersion`, `lang()`
 - `t(key, vars)`: text from `locales/` in the app's language. `{name}` is replaced by `vars.name`.
 - `handle(channel, fn)`: answers `ext.invoke(channel, ...args)` from the window. `fn` can be async.
-- `send(channel, payload)`: event to the window (`ext.on(channel, cb)`).
+- `send(channel, payload)`: event to the window (`ext.on(channel, cb)`). The user can have more than one
+  window open: each runs your `renderer.js`, and all of them get the event.
 - `storage.get(key, fallback)`, `storage.set(key, value)`, `storage.keys()`: JSON saved in
   `<data>/extension-data/<id>/storage.json`. `set(key, null)` removes the key.
 - `agents.list(cwd?)`, `agents.get(id)`: `{ id, name, cwd, running, provider, task }` (`task`: the current task, newer apps).
