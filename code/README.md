@@ -4,12 +4,18 @@ A code editor for the office picked on the top bar, right in the app.
 
 ## The side bar
 
-The app's side bar shows every file of the office folder as a tree, one folder at a time:
+The app's side bar shows every file of the office folder as a tree that looks like VS Code's
+explorer, with the file icons of its default theme (Seti). Folders have an arrow and a folder icon,
+open or closed.
 
-- git repos are marked with 📦, at any depth, so an office with several repos shows all of them
-- what git ignores (`node_modules`, build output, logs...) is hidden; ◐ shows it, dimmed. Outside
-  git, `node_modules`, `dist`, `build` and the like count as ignored
-- ↻ reads the open folders again (they also read again when you come back to the window)
+- git repos have a repo icon on the right, at any depth, so an office with several repos shows all
+  of them
+- what git ignores (`node_modules`, build output, logs...) is hidden. Outside git, `node_modules`,
+  `dist`, `build` and the like count as ignored
+
+The buttons next to the folder's name show with the mouse over the side bar: show the ignored files
+(dimmed), read the open folders again (they also read again when you come back to the window) and
+collapse every folder.
 
 ## Editing
 
@@ -23,11 +29,25 @@ The app's side bar shows every file of the office folder as a tree, one folder a
   keywords in Python, Go, SQL and others). `Enter` or `Tab` takes one, `Ctrl+Space` opens the list.
   There are no suggestions in Markdown. It doesnt know types or other files: no IntelliSense like
   VS Code.
-- `⌘F` searches and replaces, `⌘S` saves. When the file changed on disk after you opened it (an
+- `⌘S` saves. When the file changed on disk after you opened it (an
   agent edited it, for example), saving asks before writing over it.
 - A tab without changes shows the new text when the file changes on disk.
 - Esc closes the suggestions, then the search, then leaves the editor; one more closes the screen.
 - The editor only writes files that exist: it doesnt create, rename or delete files.
+
+## Find and replace
+
+The box works like VS Code's. The keys in parentheses are for Windows and Linux.
+
+- `⌘F` (`Ctrl+F`) opens it with the selection or the word at the cursor, `⌥⌘F` (`Ctrl+H`) opens it
+  with the replace field.
+- `Enter` and `Shift+Enter` go to the next and the previous match, and so do `⌘G` and `⇧⌘G` (`F3` and
+  `Shift+F3`), also from the text.
+- The options are match case (`⌥⌘C`, `Alt+C`), whole word (`⌥⌘W`, `Alt+W`), regular expression
+  (`⌥⌘R`, `Alt+R`) and find in selection (`⌥⌘L`, `Alt+L`).
+- In the replace field `Enter` replaces one match and `⌘Enter` (`Ctrl+Alt+Enter`) all of them.
+  Preserve case (`⌥⌘P`, `Alt+P`) keeps the case of what it replaces. With a regular expression, `$1`,
+  `$&`, `\n` and `\t` work.
 
 ## Markdown
 

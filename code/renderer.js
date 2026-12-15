@@ -49,6 +49,72 @@
       window.MiniOfficeCode = undefined; // declared with var: delete cannot remove it
     }
 
+    // ---------- Icons (loaded with the screen) ----------
+    // VS Code's: Codicons for the buttons, and the Seti theme (a font) for the files.
+
+    let icons = null; // { codicons: name -> path, seti: { file, icons, names, exts } }
+    let iconFont = null;
+    async function loadIcons() {
+      if (icons) return;
+      const got = await ext.invoke('icons');
+      const bytes = Uint8Array.from(atob(got.font), (c) => c.charCodeAt(0));
+      const font = await new FontFace('code-ext-seti', bytes).load();
+      if (icons) return;
+      iconFont = font;
+      document.fonts.add(font);
+      icons = { codicons: got.codicons, seti: got.seti };
+      // The buttons made before the icons came.
+      for (const path of root.querySelectorAll('path[data-icon]')) path.setAttribute('d', icons.codicons[path.dataset.icon]);
+    }
+    function unloadIcons() {
+      if (iconFont) document.fonts.delete(iconFont);
+      iconFont = null;
+      icons = null;
+    }
+
+    const SVG = 'http://www.w3.org/2000/svg';
+    function codicon(name) {
+      const svg = document.createElementNS(SVG, 'svg');
+      svg.setAttribute('viewBox', '0 0 16 16');
+      svg.setAttribute('class', 'cd-codicon');
+      svg.setAttribute('aria-hidden', 'true');
+      const path = document.createElementNS(SVG, 'path');
+      path.dataset.icon = name;
+      path.setAttribute('fill-rule', 'evenodd');
+      path.setAttribute('d', icons?.codicons[name] || '');
+      svg.append(path);
+      return svg;
+    }
+    function iconButton(cls, name, title, onclick) {
+      const b = button(cls, '', onclick, title);
+      b.setAttribute('aria-label', title);
+      b.append(codicon(name));
+      return b;
+    }
+
+    // The icon of a file, picked as VS Code does: by its name, then by its longest extension.
+    function fileIcon(rel) {
+      const node = el('span', 'cd-icon');
+      node.setAttribute('aria-hidden', 'true');
+      if (!icons) return node;
+      const { seti } = icons;
+      const has = (map, key) => (Object.hasOwn(map, key) ? map[key] : null);
+      const name = baseName(rel).toLowerCase();
+      let id = has(seti.names, name);
+      for (let dot = name.indexOf('.'); !id && dot >= 0; dot = name.indexOf('.', dot + 1)) id = has(seti.exts, name.slice(dot + 1));
+      const [char, color] = seti.icons[id || seti.file];
+      node.textContent = String.fromCodePoint(char);
+      node.style.color = color;
+      return node;
+    }
+
+    // The Seti theme has no folder icons, so these are Codicons.
+    function folderIcon(isOpen) {
+      const node = el('span', 'cd-folder');
+      node.append(codicon(isOpen ? 'folder-opened' : 'folder'));
+      return node;
+    }
+
     // ---------- Languages ----------
 
     const EXT_LANG = {
@@ -157,14 +223,13 @@
           '.cm-foldPlaceholder': { backgroundColor: '#2a2d33', border: 'none', color: '#a3a7b1' },
           '.cm-selectionMatch': { backgroundColor: '#ffffff14' },
           '&.cm-focused .cm-matchingBracket': { backgroundColor: '#ffffff1f', outline: '1px solid #ffffff30' },
-          '.cm-searchMatch': { backgroundColor: '#e8a07f40', outline: '1px solid #e8a07f80' },
-          '.cm-searchMatch.cm-searchMatch-selected': { backgroundColor: '#e8a07f80' },
-          '.cm-panels': { backgroundColor: 'var(--sidebar-bg, #17181b)', color: 'var(--text)' },
-          '.cm-panels.cm-panels-top': { borderBottom: '1px solid var(--border)' },
-          '.cm-panel.cm-search': { padding: '6px 10px', fontSize: '12px' },
-          '.cm-panel.cm-search input, .cm-panel.cm-search button': { fontSize: '12px' },
-          '.cm-textfield': { backgroundColor: 'var(--bg)', border: '1px solid var(--border)', color: 'var(--text)', borderRadius: '5px' },
-          '.cm-button': { backgroundImage: 'none', backgroundColor: '#2a2d33', border: '1px solid var(--border)', color: 'var(--text)', borderRadius: '5px' },
+          // VS Code's colors for the matches.
+          '.cm-searchMatch': { backgroundColor: '#ea5c0055' },
+          '.cm-searchMatch.cm-searchMatch-selected': { backgroundColor: '#9e6a03' },
+          '.cm-searchMatch .cm-selectionMatch': { backgroundColor: 'transparent' },
+          '.cd-find-scope': { backgroundColor: '#3a3d4166' },
+          // The find box floats over the text, at the top right.
+          '.cm-panels.cm-panels-top': { position: 'absolute', top: '0', left: 'auto', right: '18px', backgroundColor: 'transparent', color: 'var(--text)', border: 'none' },
           '.cm-tooltip': { backgroundColor: '#1e2024', border: '1px solid var(--border)' },
           '.cm-tooltip.cm-tooltip-autocomplete > ul': { fontFamily: "'SF Mono', Menlo, Consolas, monospace", fontSize: '12px', maxHeight: '16em' },
           '.cm-tooltip.cm-tooltip-autocomplete > ul > li': { padding: '2px 8px' },
@@ -195,14 +260,19 @@
         cm.crosshairCursor(),
         cm.highlightActiveLine(),
         cm.highlightSelectionMatches(),
-        cm.search({ top: true }),
-        // The find and replace panel (⌘F) in the app's language.
+        cm.search({ top: true, createPanel: findPanel }),
+        findScope(cm).field,
+        // What the search tells screen readers, in the app's language.
         cm.EditorState.phrases.of(searchPhrases()),
         cm.keymap.of([
           { key: 'Mod-s', run: () => (save(), true), preventDefault: true },
           // Tab takes the suggestion when the list is open, else indents.
           { key: 'Tab', run: cm.acceptCompletion },
           ...cm.completionKeymap,
+          { key: 'Mod-f', run: (v) => openFind(v), scope: 'editor search-panel', preventDefault: true },
+          { key: 'Ctrl-h', mac: 'Mod-Alt-f', run: (v) => openFind(v, true), scope: 'editor search-panel', preventDefault: true },
+          { key: 'F3', mac: 'Mod-g', run: (v) => stepFind(v, 1), shift: (v) => stepFind(v, -1), scope: 'editor search-panel', preventDefault: true },
+          { key: 'Escape', run: closeFind, scope: 'editor search-panel' },
           ...cm.closeBracketsKeymap,
           ...cm.defaultKeymap,
           ...cm.searchKeymap,
@@ -244,6 +314,379 @@
       });
     }
 
+    // ---------- Find and replace ----------
+    // VS Code's find box, in the place of CodeMirror's search panel. CodeMirror keeps the query of
+    // each tab and paints the matches; the box counts them, walks them and replaces.
+
+    const MAC = /mac/i.test(navigator.platform);
+    const MAX_COUNT = 19999; // matches counted, as in VS Code
+    const FIND_SPACE = 36; // room over the first line, so the box doesnt hide it (see .cd-find in style.css)
+    let findBox = null; // the box on the screen: { dom, open(), step() }
+    let lastFind = null; // the last query, for a tab that had none
+    let replaceOpen = false;
+    let preserveCase = false;
+
+    // "Find in selection": the part of the text the search stays in, kept as the text changes.
+    let scopeParts = null;
+    function findScope(cm) {
+      if (scopeParts?.cm === cm) return scopeParts;
+      const set = cm.StateEffect.define();
+      const mark = cm.Decoration.mark({ class: 'cd-find-scope' });
+      const field = cm.StateField.define({
+        create: () => null,
+        update(range, tr) {
+          if (range && tr.docChanged) range = { from: tr.changes.mapPos(range.from, -1), to: tr.changes.mapPos(range.to, 1) };
+          for (const e of tr.effects) if (e.is(set)) range = e.value;
+          return range && range.from < range.to ? range : null;
+        },
+        provide: (f) => cm.EditorView.decorations.from(f, (r) => (r ? cm.Decoration.set([mark.range(r.from, r.to)]) : cm.Decoration.none)),
+      });
+      const test = (match, state, from, to) => {
+        const range = state.field(field, false);
+        return !range || (from >= range.from && to <= range.to);
+      };
+      scopeParts = { cm, set, field, test };
+      return scopeParts;
+    }
+
+    // The replacement with the case of what it replaces: foo -> bar, Foo -> Bar, FOO -> BAR, and
+    // part by part in foo-bar and foo_bar.
+    function withCaseOf(found, text) {
+      for (const sep of ['-', '_']) {
+        const a = found.split(sep);
+        const b = text.split(sep);
+        if (a.length > 1 && a.length === b.length) return b.map((part, i) => withCaseOf(a[i], part)).join(sep);
+      }
+      const upper = found.toUpperCase();
+      const lower = found.toLowerCase();
+      if (!found || !text || upper === lower) return text;
+      if (found === upper) return text.toUpperCase();
+      if (found === lower) return text.toLowerCase();
+      if (found[0] !== lower[0]) return text[0].toUpperCase() + text.slice(1);
+      if (found[0] !== upper[0]) return text[0].toLowerCase() + text.slice(1);
+      return text;
+    }
+
+    // What a match turns into. With a regular expression: $1, $& (or $0), $$, \n and \t.
+    function replacementOf(query, match, found) {
+      let text = query.replace;
+      if (query.regexp) {
+        text = text.replace(/\\([nrt\\])|\$([$&]|\d\d?)/g, (all, esc, ref) => {
+          if (esc) return { n: '\n', r: '\r', t: '\t', '\\': '\\' }[esc];
+          if (ref === '$') return '$';
+          if (ref === '&' || +ref === 0) return found;
+          if (+ref < match.length) return match[+ref] ?? '';
+          if (ref.length > 1 && +ref[0] && +ref[0] < match.length) return (match[+ref[0]] ?? '') + ref[1];
+          return all;
+        });
+      }
+      return preserveCase ? withCaseOf(found, text) : text;
+    }
+
+    // Opens the box (or goes to it), looking for the selection or the word at the cursor.
+    function openFind(v, replace = false) {
+      const cm = lib.cm;
+      const { main } = v.state.selection;
+      let seed = '';
+      if (!findBox?.dom.contains(document.activeElement)) {
+        const word = main.empty ? v.state.wordAt(main.head) : main;
+        if (word && v.state.doc.lineAt(word.from).to >= word.to) seed = v.state.sliceDoc(word.from, word.to);
+      }
+      if (!cm.searchPanelOpen(v.state)) {
+        const top = v.scrollDOM.scrollTop;
+        cm.openSearchPanel(v);
+        if (top) v.scrollDOM.scrollTop = top + FIND_SPACE;
+      }
+      findBox?.open(seed, replace);
+      return true;
+    }
+
+    function closeFind(v) {
+      const cm = lib.cm;
+      if (!cm.searchPanelOpen(v.state)) return false;
+      const top = v.scrollDOM.scrollTop;
+      v.dispatch({ effects: findScope(cm).set.of(null) });
+      cm.closeSearchPanel(v);
+      if (top) v.scrollDOM.scrollTop = Math.max(0, top - FIND_SPACE);
+      return true;
+    }
+
+    // ⌘G / F3: the next match, opening the box when it is closed.
+    function stepFind(v, dir) {
+      if (!lib.cm.searchPanelOpen(v.state)) openFind(v);
+      findBox?.step(dir);
+      return true;
+    }
+
+    function findPanel(v) {
+      const cm = lib.cm;
+      const scope = findScope(cm);
+      const start = cm.getSearchQuery(v.state);
+      const on = { caseSensitive: start.caseSensitive, wholeWord: start.wholeWord, regexp: start.regexp };
+      let matches = []; // [{ from, to }], MAX_COUNT at most
+      let more = false;
+      let timer = null;
+      const current = () => cm.getSearchQuery(v.state);
+
+      const dom = el('div', 'cd-find');
+      dom.setAttribute('role', 'dialog');
+      dom.setAttribute('aria-label', t('search.find'));
+      const keys = (mac, other) => ` (${MAC ? mac : other})`;
+
+      const field = (text) => {
+        const box = el('div', 'cd-find-box');
+        const input = el('input');
+        input.type = 'text';
+        input.placeholder = text;
+        input.spellcheck = false;
+        input.autocomplete = 'off';
+        input.setAttribute('aria-label', text);
+        box.append(input);
+        return { box, input };
+      };
+      const press = (b, value) => {
+        b.classList.toggle('on', value);
+        b.setAttribute('aria-pressed', value);
+      };
+      const find = field(t('search.find'));
+      find.input.setAttribute('main-field', 'true'); // what CodeMirror focuses
+      find.input.value = start.search;
+      const replace = field(t('search.replace'));
+      replace.input.value = start.replace;
+
+      const option = (key, icon, title) => {
+        const b = iconButton('cd-find-opt', icon, title, () => {
+          on[key] = !on[key];
+          press(b, on[key]);
+          commit(true);
+        });
+        press(b, on[key]);
+        find.box.append(b);
+        return b;
+      };
+      const options = {
+        caseSensitive: option('caseSensitive', 'case-sensitive', t('search.matchCase') + keys('⌥⌘C', 'Alt+C')),
+        wholeWord: option('wholeWord', 'whole-word', t('search.byWord') + keys('⌥⌘W', 'Alt+W')),
+        regexp: option('regexp', 'regex', t('search.regexp') + keys('⌥⌘R', 'Alt+R')),
+      };
+      const caseBtn = iconButton('cd-find-opt', 'preserve-case', t('search.preserveCase') + keys('⌥⌘P', 'Alt+P'), () => {
+        preserveCase = !preserveCase;
+        press(caseBtn, preserveCase);
+      });
+      press(caseBtn, preserveCase);
+      replace.box.append(caseBtn);
+
+      const count = el('div', 'cd-find-count');
+      count.setAttribute('role', 'status');
+      const prevBtn = iconButton('cd-find-btn', 'arrow-up', t('search.previous') + keys('⇧Enter', 'Shift+Enter'), () => step(-1));
+      const nextBtn = iconButton('cd-find-btn', 'arrow-down', t('search.next') + keys('Enter', 'Enter'), () => step(1));
+      const scopeBtn = iconButton('cd-find-btn', 'list-selection', t('search.inSelection') + keys('⌥⌘L', 'Alt+L'), toggleScope);
+      const closeBtn = iconButton('cd-find-btn', 'close', t('search.close') + keys('Escape', 'Escape'), () => {
+        closeFind(v);
+        v.focus();
+      });
+      const oneBtn = iconButton('cd-find-btn', 'replace', t('search.replaceOne') + keys('Enter', 'Enter'), replaceOne);
+      const allBtn = iconButton('cd-find-btn', 'replace-all', t('search.replaceAll') + keys('⌘Enter', 'Ctrl+Alt+Enter'), replaceAll);
+      const toggle = iconButton('cd-find-toggle', 'chevron-right', t('search.toggleReplace'), () => showReplace(!replaceOpen));
+
+      const findRow = el('div', 'cd-find-row');
+      findRow.append(find.box, count, prevBtn, nextBtn, scopeBtn, closeBtn);
+      const replaceRow = el('div', 'cd-find-row');
+      replaceRow.append(replace.box, oneBtn, allBtn);
+      const rows = el('div', 'cd-find-rows');
+      rows.append(findRow, replaceRow);
+      dom.append(toggle, rows);
+
+      function showReplace(value) {
+        replaceOpen = value;
+        replaceRow.hidden = !value;
+        toggle.replaceChildren(codicon(value ? 'chevron-down' : 'chevron-right'));
+        toggle.setAttribute('aria-expanded', value);
+      }
+
+      // The fields and buttons as CodeMirror's query. jump: go to the first match from the cursor.
+      function commit(jump) {
+        const query = new cm.SearchQuery({
+          search: find.input.value,
+          replace: replace.input.value,
+          literal: !on.regexp,
+          test: scope.test,
+          ...on,
+        });
+        lastFind = query;
+        v.dispatch({ effects: cm.setSearchQuery.of(query) });
+        if (jump) goTo(v.state.selection.main.from);
+      }
+
+      // Selects the first match from pos on, or from the top when there is none after it.
+      function goTo(pos, skip = null) {
+        const query = current();
+        if (!query.valid) return;
+        const first = (from) => {
+          const cursor = query.getCursor(v.state, from);
+          for (let got = cursor.next(); !got.done; got = cursor.next()) {
+            const { from: a, to: b } = got.value;
+            if (!(skip && skip.empty && a === skip.from && b === skip.to)) return { anchor: a, head: b };
+          }
+          return null;
+        };
+        const hit = first(pos) || first(0);
+        if (hit) v.dispatch({ selection: hit, effects: cm.EditorView.scrollIntoView(hit.anchor, { y: 'nearest', yMargin: 80 }), userEvent: 'select.search' });
+      }
+
+      function step(dir) {
+        const { main } = v.state.selection;
+        if (dir > 0) return goTo(main.to, main);
+        if (!current().valid) return;
+        // CodeMirror selects the field's text after it moves: keep the cursor where it was.
+        const { selectionStart, selectionEnd } = find.input;
+        cm.findPrevious(v);
+        if (document.activeElement === find.input) find.input.setSelectionRange(selectionStart, selectionEnd);
+      }
+
+      function toggleScope() {
+        const { main } = v.state.selection;
+        let range = null;
+        if (!v.state.field(scope.field)) {
+          range = { from: main.from, to: main.to };
+          if (main.empty) range = { from: v.state.doc.lineAt(main.from).from, to: v.state.doc.lineAt(main.from).to };
+        }
+        v.dispatch({ effects: scope.set.of(range) });
+        commit(false);
+      }
+
+      function replaceOne() {
+        const query = current();
+        if (!query.valid) return;
+        const { main } = v.state.selection;
+        const got = query.getCursor(v.state, main.from).next();
+        if (got.done || got.value.from !== main.from || got.value.to !== main.to) return goTo(main.from);
+        const insert = v.state.toText(replacementOf(query, got.value.match, v.state.sliceDoc(main.from, main.to)));
+        v.dispatch({ changes: { from: main.from, to: main.to, insert }, selection: { anchor: main.from + insert.length }, userEvent: 'input.replace' });
+        goTo(main.from + insert.length);
+      }
+
+      function replaceAll() {
+        const query = current();
+        if (!query.valid) return;
+        const changes = [];
+        const cursor = query.getCursor(v.state);
+        for (let got = cursor.next(); !got.done; got = cursor.next()) {
+          const { from, to, match } = got.value;
+          changes.push({ from, to, insert: v.state.toText(replacementOf(query, match, v.state.sliceDoc(from, to))) });
+        }
+        if (!changes.length) return;
+        v.dispatch({ changes, effects: cm.EditorView.announce.of(t('search.replacedAll', { n: changes.length })), userEvent: 'input.replace.all' });
+      }
+
+      function recount() {
+        clearTimeout(timer);
+        timer = null;
+        matches = [];
+        more = false;
+        const query = current();
+        if (query.valid) {
+          const cursor = query.getCursor(v.state);
+          for (let got = cursor.next(); !got.done; got = cursor.next()) {
+            if (matches.length === MAX_COUNT) {
+              more = true;
+              break;
+            }
+            matches.push({ from: got.value.from, to: got.value.to });
+          }
+        }
+        drawCount();
+      }
+
+      function drawCount() {
+        const query = current();
+        const none = !matches.length;
+        const { main } = v.state.selection;
+        // The match selected, by its place in the list (in order of position).
+        let lo = 0;
+        let hi = matches.length;
+        while (lo < hi) {
+          const mid = (lo + hi) >> 1;
+          if (matches[mid].from < main.from) lo = mid + 1;
+          else hi = mid;
+        }
+        const at = matches[lo]?.from === main.from && matches[lo].to === main.to ? lo + 1 : '?';
+        const invalid = !!query.search && !query.valid;
+        count.textContent = none ? t('search.none') : t('search.count', { n: at, total: `${matches.length}${more ? '+' : ''}` });
+        count.classList.toggle('none', none && !!query.search);
+        find.box.classList.toggle('invalid', invalid);
+        find.input.title = invalid ? t('search.badRegexp') : '';
+        for (const b of [prevBtn, nextBtn, oneBtn, allBtn]) b.disabled = none;
+        const scoped = !!v.state.field(scope.field, false);
+        press(scopeBtn, scoped);
+      }
+
+      find.input.addEventListener('input', () => commit(true));
+      replace.input.addEventListener('input', () => commit(false));
+      dom.addEventListener('keydown', (e) => {
+        if (e.isComposing) return;
+        if (e.key === 'Escape') {
+          // The app takes the focus off the field on Esc: give it to the text.
+          closeFind(v);
+          v.focus();
+          e.preventDefault();
+          return e.stopPropagation();
+        }
+        const combo = e.altKey && !e.shiftKey && (MAC ? e.metaKey && !e.ctrlKey : !e.ctrlKey && !e.metaKey);
+        const hit = combo && { KeyC: options.caseSensitive, KeyW: options.wholeWord, KeyR: options.regexp, KeyL: scopeBtn, KeyP: caseBtn }[e.code];
+        if (hit) hit.click();
+        else if (e.key === 'Enter' && e.target === find.input) step(e.shiftKey ? -1 : 1);
+        else if (e.key === 'Enter' && e.target === replace.input) {
+          if (MAC ? e.metaKey : e.ctrlKey && e.altKey) replaceAll();
+          else replaceOne();
+        } else if (!cm.runScopeHandlers(v, e, 'search-panel')) return;
+        e.preventDefault();
+        e.stopPropagation();
+      });
+
+      showReplace(replaceOpen);
+      const box = {
+        dom,
+        step,
+        open(seed, withReplace) {
+          if (withReplace) showReplace(true);
+          if (!current().search && lastFind) {
+            find.input.value = lastFind.search;
+            replace.input.value = lastFind.replace;
+            for (const key of Object.keys(on)) press(options[key], (on[key] = lastFind[key]));
+          }
+          if (seed) {
+            find.input.value = on.regexp ? seed.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&') : seed;
+          }
+          commit(false);
+          const target = withReplace && find.input.value ? replace.input : find.input;
+          target.focus();
+          target.select();
+        },
+      };
+      return {
+        dom,
+        top: true,
+        mount() {
+          findBox = box;
+          recount();
+        },
+        update(u) {
+          const query = u.transactions.some((tr) => tr.effects.some((e) => e.is(cm.setSearchQuery)));
+          if (query) recount();
+          else if (u.docChanged) {
+            // Typing in the text: count again when it stops for a moment.
+            clearTimeout(timer);
+            timer = setTimeout(recount, 100);
+          } else if (u.selectionSet && !timer) drawCount();
+        },
+        destroy() {
+          clearTimeout(timer);
+          if (findBox === box) findBox = null;
+        },
+      };
+    }
+
     // ---------- State (only while the screen is open, but drafts) ----------
 
     let body = null; // the screen body
@@ -252,6 +695,7 @@
     let dirs = new Map(); // folder rel -> { items, more } (or 'loading')
     let open = new Set(); // folders open in the tree
     let showIgnored = false;
+    let revealRow = null; // the tree scrolls to this row the next time it draws it
     let tabs = []; // { rel, loaded, kind: 'text'|'image'|'binary'|'error', state, saved, mtime, crlf, mode, error, scroll, dirty, image }
     let active = null; // rel of the tab shown
     let back = [];
@@ -323,8 +767,8 @@
     root.innerHTML = `
       <div class="cd-tabs" role="tablist"></div>
       <div class="cd-bar">
-        <button type="button" class="cd-nav cd-back">‹</button>
-        <button type="button" class="cd-nav cd-fwd">›</button>
+        <button type="button" class="cd-nav cd-back"></button>
+        <button type="button" class="cd-nav cd-fwd"></button>
         <div class="cd-crumbs"></div>
         <span class="spacer"></span>
         <span class="cd-saved"></span>
@@ -358,26 +802,18 @@
         e.preventDefault();
         save();
       }
-      // Esc in the search box closes it; the app takes the focus away, give it back to the text.
-      if (e.key === 'Escape' && e.target.closest?.('.cm-panels')) setTimeout(() => view?.focus());
       // ⌘[ and ⌘] indent in the editor; the app would take them for Back/Forward.
       if (mod && (e.key === '[' || e.key === ']') && e.target.closest?.('.cm-editor')) e.stopPropagation();
     });
 
-    // CodeMirror's phrase keys of the find and replace panel -> our texts.
-    function searchPhrases() {
-      const keys = {
-        Find: 'find', Replace: 'replace', next: 'next', previous: 'previous', all: 'all',
-        'match case': 'matchCase', regexp: 'regexp', 'by word': 'byWord', replace: 'replaceOne',
-        'replace all': 'replaceAll', close: 'close', 'current match': 'currentMatch', 'on line': 'onLine',
-        'replaced match on line $': 'replacedOne', 'replaced $ matches': 'replacedAll',
-      };
-      return Object.fromEntries(Object.entries(keys).map(([k, key]) => [k, t(`search.${key}`)]));
-    }
+    const searchPhrases = () => ({ 'current match': t('search.currentMatch'), 'on line': t('search.onLine') });
 
     function label() {
-      q('.cd-back').title = t('back');
-      q('.cd-fwd').title = t('forward');
+      for (const [sel, name, text] of [['.cd-back', 'arrow-left', t('back')], ['.cd-fwd', 'arrow-right', t('forward')]]) {
+        q(sel).replaceChildren(codicon(name));
+        q(sel).title = text;
+        q(sel).setAttribute('aria-label', text);
+      }
       q('.cd-save').textContent = t('save');
       q('.cd-save').title = t('saveTitle');
       q('.cd-reveal').textContent = t('reveal');
@@ -393,12 +829,12 @@
       for (const tab of tabs) {
         const item = el('div', `cd-tab${tab.rel === active ? ' on' : ''}${tab.dirty ? ' dirty' : ''}`);
         item.title = tab.rel;
-        item.append(el('span', 'cd-tab-name', baseName(tab.rel)));
+        item.append(fileIcon(tab.rel), el('span', 'cd-tab-name', baseName(tab.rel)));
         if (names.get(baseName(tab.rel)) > 1) item.append(el('span', 'cd-tab-dir', dirOf(tab.rel).split('/').pop() || officeName(cwd)));
-        const close = button('cd-tab-close', '×', (e) => {
+        const close = iconButton('cd-tab-close', 'close', t('closeTab'), (e) => {
           e.stopPropagation();
           closeTab(tab.rel);
-        }, t('closeTab'));
+        });
         item.append(close);
         item.onclick = () => activate(tab.rel);
         item.onauxclick = (e) => e.button === 1 && closeTab(tab.rel);
@@ -423,10 +859,12 @@
       crumbs.append(el('span', 'cd-crumb', officeName(cwd)));
       const parts = active ? active.split('/') : [];
       parts.forEach((part, i) => {
-        crumbs.append(el('span', 'cd-sep', '/'));
+        const sep = el('span', 'cd-sep');
+        sep.append(codicon('chevron-right'));
+        crumbs.append(sep);
         const last = i === parts.length - 1;
         const rel = parts.slice(0, i + 1).join('/');
-        if (last) crumbs.append(el('span', 'cd-crumb cd-here', part));
+        if (last) crumbs.append(fileIcon(rel), el('span', 'cd-crumb cd-here', part));
         else crumbs.append(button('cd-crumb', part, () => revealInTree(rel)));
       });
     }
@@ -532,6 +970,7 @@
         await fillTab(tab, got);
       } else refreshTab(tab);
       expandTo(rel);
+      revealRow = rel;
       drawTabs();
       drawBar();
       await showTab(tab, hash);
@@ -770,6 +1209,7 @@
       ahead = [];
       dirs = new Map();
       open = new Set();
+      revealRow = null;
       info = null;
       if (view) {
         view.destroy();
@@ -790,6 +1230,7 @@
         ext.invoke('session', cwd).catch(() => null),
         ext.invoke('prefs').catch(() => null),
         loadLib().catch(() => null),
+        loadIcons().catch((err) => console.warn('[code] icons', err)),
       ]);
       if (id !== shown || !body) return;
       if (!lib) return drawEmpty(t('libFailed'));
@@ -859,6 +1300,7 @@
 
     function revealInTree(rel, unfold = true) {
       expandTo(rel, unfold);
+      revealRow = rel;
       ext.side.rerender();
     }
 
@@ -868,65 +1310,80 @@
       ext.side.rerender();
     }
 
-    const FILE_ICONS = { md: '📝', json: '{}', js: 'JS', jsx: 'JS', ts: 'TS', tsx: 'TS', py: 'Py', css: '#', html: '<>', shell: '$' };
-    function fileIcon(rel) {
-      if (/^readme(\.|$)/i.test(baseName(rel))) return '📘';
-      if (/\.(png|jpe?g|gif|webp|svg|bmp|ico|avif)$/i.test(rel)) return '🖼';
-      return FILE_ICONS[langKey(rel)] || '·';
-    }
-
+    // The explorer, as in VS Code: a header with the folder's name and its buttons, then the rows.
     function renderSide(side) {
       side.classList.add('cd-side');
       if (!cwd) return side.append(el('p', 'hint cd-side-hint', t('noOffice')));
       const head = el('div', 'cd-side-head');
       const name = el('span', 'cd-side-office', officeName(cwd));
       name.title = ext.ui.tildify?.(cwd) || cwd;
-      const eye = button(`cd-side-btn${showIgnored ? ' on' : ''}`, '◐', () => {
-        showIgnored = !showIgnored;
-        ext.invoke('setPrefs', { ignored: showIgnored });
-        ext.side.rerender();
-      }, showIgnored ? t('hideIgnored') : t('showIgnored'));
-      const reload = button('cd-side-btn', '↻', () => {
-        for (const dir of [...dirs.keys()]) loadDir(dir, true);
-      }, t('reload'));
-      head.append(name, eye, reload);
+      head.append(
+        name,
+        iconButton('cd-side-btn', showIgnored ? 'eye' : 'eye-closed', showIgnored ? t('hideIgnored') : t('showIgnored'), () => {
+          showIgnored = !showIgnored;
+          ext.invoke('setPrefs', { ignored: showIgnored });
+          ext.side.rerender();
+        }),
+        iconButton('cd-side-btn', 'refresh', t('reload'), () => {
+          for (const dir of [...dirs.keys()]) loadDir(dir, true);
+        }),
+        iconButton('cd-side-btn', 'collapse-all', t('collapseAll'), () => {
+          open.clear();
+          ext.side.rerender();
+        }),
+      );
       side.append(head);
-      if (info?.repos.length > 1) side.append(el('p', 'hint cd-side-hint', t('repos', { n: info.repos.length })));
       const list = el('div', 'cd-tree');
       list.setAttribute('role', 'tree');
       drawDir(list, '', 0);
       side.append(list);
-      list.querySelector('.side-item.on')?.scrollIntoView({ block: 'nearest' });
+      const row = revealRow != null && [...list.querySelectorAll('.cd-row')].find((r) => r.title === revealRow);
+      if (row) {
+        revealRow = null;
+        // After the app puts the side bar's scroll back.
+        requestAnimationFrame(() => row.scrollIntoView({ block: 'nearest' }));
+      }
+    }
+
+    // A line of the tree, with the vertical guides of the folders it is in.
+    function treeRow(row, depth) {
+      row.style.setProperty('--depth', depth);
+      if (depth) row.append(el('span', 'cd-guides'));
+      return row;
     }
 
     function drawDir(list, rel, depth) {
       const got = dirs.get(rel);
       if (!got || got === 'loading') {
         if (!got) loadDir(rel);
-        const row = el('div', 'cd-tree-wait hint', '…');
-        row.style.paddingLeft = `${22 + depth * 12}px`;
+        const row = treeRow(el('div', 'cd-line hint'), depth);
+        row.append('…');
         return list.append(row);
       }
       for (const item of got.items) {
         if (item.ignored && !showIgnored) continue;
         const path = rel ? `${rel}/${item.name}` : item.name;
         const isOpen = item.dir && open.has(path);
-        const cls = `side-item cd-row${item.ignored ? ' cd-ignored' : ''}${item.repo ? ' cd-repo' : ''}${path === active ? ' on' : ''}`;
-        const row = button(cls, '', () => (item.dir ? toggleDir(path) : navigate(path)));
-        row.style.paddingLeft = `${6 + depth * 12}px`;
+        const cls = `side-item cd-line cd-row${item.ignored ? ' cd-ignored' : ''}${path === active ? ' on' : ''}`;
+        const row = treeRow(button(cls, '', () => (item.dir ? toggleDir(path) : navigate(path))), depth);
         row.title = path;
-        row.append(
-          el('span', 'cd-twisty', item.dir ? (isOpen ? '▾' : '▸') : ''),
-          el('span', 'cd-icon', item.dir ? (item.repo ? '📦' : '') : fileIcon(path)),
-          el('span', 'side-item-label', item.name),
-        );
+        row.setAttribute('role', 'treeitem');
+        row.setAttribute('aria-level', depth + 1);
+        if (item.dir) {
+          row.setAttribute('aria-expanded', isOpen);
+          const twisty = el('span', 'cd-twisty');
+          twisty.append(codicon(isOpen ? 'chevron-down' : 'chevron-right'));
+          row.append(twisty, folderIcon(isOpen));
+        } else row.append(el('span', 'cd-twisty'), fileIcon(path));
+        row.append(el('span', 'side-item-label', item.name));
+        if (item.repo) row.append(codicon('repo'));
         if (tabOf(path)?.dirty) row.append(el('span', 'cd-dot', '●'));
         list.append(row);
         if (isOpen) drawDir(list, path, depth + 1);
       }
       if (got.more) {
-        const row = el('div', 'hint cd-tree-more', t('more', { n: got.more }));
-        row.style.paddingLeft = `${22 + depth * 12}px`;
+        const row = treeRow(el('div', 'cd-line hint'), depth);
+        row.append(t('more', { n: got.more }));
         list.append(row);
       }
     }
@@ -945,6 +1402,7 @@
       tabsEl.textContent = '';
       window.removeEventListener('focus', onFocus);
       unloadLib();
+      unloadIcons();
     }
 
     ext.view.set({
@@ -970,7 +1428,7 @@
           return true;
         }
         if (lib?.cm.searchPanelOpen(view.state)) {
-          lib.cm.closeSearchPanel(view);
+          closeFind(view);
           view.focus();
           return true;
         }

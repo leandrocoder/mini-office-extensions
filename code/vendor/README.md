@@ -42,3 +42,24 @@ npx esbuild hl-entry.js --bundle --minify --platform=node --format=cjs --legal-c
 
 The language of a file comes from `langs.js`, a copy of the maps in `renderer.js`
 (`test/code-langs.test.js` checks they stay the same).
+
+## Icons
+
+`main.js` reads these and sends them to the window when the screen opens (the page cannot load a font
+file from an extension's address, so the font goes as bytes):
+
+- `seti.woff`: the file icons of VS Code's default icon theme, copied from its `theme-seti` extension
+  ([Seti UI](https://github.com/jesseweed/seti-ui), MIT).
+- `icons.json`: the icon and color of each file name and extension in that theme, plus the paths of the
+  [Codicons](https://github.com/microsoft/vscode-codicons) the buttons use (CC BY 4.0).
+
+To build `icons.json` again, with VS Code installed and `npm install @vscode/codicons` (0.0.46-24) in the
+same folder as above. Copy `seti.woff` from the same VS Code, because the two go together:
+
+```sh
+VSCODE="/Applications/Visual Studio Code.app/Contents/Resources/app/extensions"
+cp "$VSCODE/theme-seti/icons/seti.woff" <repo>/code/vendor/
+node <repo>/code/vendor/icons-build.js "$VSCODE" node_modules/@vscode/codicons
+```
+
+A new button icon goes in the `CODICONS` list of `icons-build.js`.

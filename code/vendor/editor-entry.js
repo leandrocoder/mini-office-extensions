@@ -1,10 +1,10 @@
 // What the Code extension needs, built into editor.min.js: CodeMirror 6 with the languages, and
 // marked + DOMPurify for the Markdown preview.
-export { EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter, drawSelection, dropCursor, rectangularSelection, crosshairCursor, highlightSpecialChars } from '@codemirror/view';
-export { EditorState, Text } from '@codemirror/state';
+export { EditorView, Decoration, keymap, runScopeHandlers, lineNumbers, highlightActiveLine, highlightActiveLineGutter, drawSelection, dropCursor, rectangularSelection, crosshairCursor, highlightSpecialChars } from '@codemirror/view';
+export { EditorState, StateEffect, StateField, Text } from '@codemirror/state';
 export { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 export { syntaxHighlighting, HighlightStyle, indentOnInput, bracketMatching, foldGutter, foldKeymap, StreamLanguage, indentUnit } from '@codemirror/language';
-export { search, searchKeymap, highlightSelectionMatches, searchPanelOpen, closeSearchPanel } from '@codemirror/search';
+export { search, searchKeymap, highlightSelectionMatches, searchPanelOpen, openSearchPanel, closeSearchPanel, SearchQuery, setSearchQuery, getSearchQuery, findPrevious } from '@codemirror/search';
 export { closeBrackets, closeBracketsKeymap, autocompletion, completionKeymap, completeAnyWord, acceptCompletion, completionStatus, closeCompletion } from '@codemirror/autocomplete';
 export { tags } from '@lezer/highlight';
 export { javascript } from '@codemirror/lang-javascript';

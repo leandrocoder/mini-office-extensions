@@ -66,6 +66,13 @@ module.exports = {
     });
     ctx.handle('write', (cwd, rel, text, opts) => writeFile(office(cwd), rel, text, opts));
     ctx.handle('image', (cwd, rel) => readImage(office(cwd), rel));
+    // The window's icons (vendor/README.md). The font goes as bytes: the page cannot load a font
+    // file from an extension's address.
+    ctx.handle('icons', async () => {
+      const file = (name) => path.join(__dirname, 'vendor', name);
+      const [json, font] = await Promise.all([fs.promises.readFile(file('icons.json'), 'utf8'), fs.promises.readFile(file('seti.woff'))]);
+      return { ...JSON.parse(json), font: font.toString('base64') };
+    });
     ctx.handle('reveal', async (cwd, rel) => {
       const at = await inside(office(cwd), rel);
       if (at) ctx.shell.reveal(at.full);
