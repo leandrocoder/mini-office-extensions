@@ -6,7 +6,7 @@ map opens.
 
 - Version: three.js 0.187.0 (MIT, see `three.LICENSE`).
 - Only the parts listed in `three-entry.js` are in it. Using something new from three.js in
-  `renderer.js` means adding it there and building again.
+  `renderer.js` or `avatars/avatar.js` means adding it there and building again.
 
 To build it again (any empty folder works, nothing is added to this repo):
 

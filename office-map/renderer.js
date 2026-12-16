@@ -4,7 +4,7 @@
 // hand and who is away is not there (walks out and in through the door).
 //
 // The rooms are low-poly 3D (three.js, in vendor/) and the camera turns around them; the people
-// are the app's pixel-art sprites (ext.art.avatar), standing up and facing the camera. The room
+// are 3D versions of the app's avatars (avatars/), dressed with each employee's look. The room
 // colors and the back wall art come from the app (ext.art.room), the same the office panel and the
 // office form use.
 //
@@ -17,7 +17,7 @@ MiniOffice.extension((ext) => {
   const { T, ROOM_W, DESKS_PER_ROW, themeFor, hash, hsl, clamp, px, skyColor, drawRoom } = ext.art.room;
 
   // ---------- Engine (world, people, camera, drawing, input) ----------
-  // Engine.init({ root, t, THREE, getRooms, onOpen, onAnswer }) binds a screen; then open(), close(),
+  // Engine.init({ root, t, THREE, kit, getRooms, onOpen, onAnswer }) binds a screen; then open(), close(),
   // refresh(). getRooms() returns [{ key, name, look, agents: [{ id, name, profession,
   // appearance, status, doing, approval, stuck }] }], status 'working' | 'idle' | 'calling' | 'away'.
   const Engine = (() => {
@@ -67,7 +67,6 @@ MiniOffice.extension((ext) => {
         fade: 0,
         next: performance.now() / 1000 + rand(2, 12),
         doing: '',
-        walkPhase: Math.random() * 4,
         placed: false,
       };
     }
@@ -131,7 +130,6 @@ MiniOffice.extension((ext) => {
       for (const [id, p] of [...people]) {
         if (seen.has(id)) continue;
         dropPersonGl(p);
-        dropSprites(id);
         people.delete(id);
       }
 
@@ -177,8 +175,7 @@ MiniOffice.extension((ext) => {
           if (p.look !== look) {
             p.look = look;
             p.app = Av.normalizeAppearance(d.appearance);
-            dropSprites(p.id);
-            if (p.gl) p.gl.sp = null;
+            dropPersonGl(p); // dressed again on the next draw
           }
           setStatus(p, d.status);
         }
@@ -196,6 +193,7 @@ MiniOffice.extension((ext) => {
       for (const d of room.desks) {
         g[d.ty][d.tx] = false;
         g[d.ty][d.tx + 1] = false;
+        g[d.ty + 1][d.tx] = g[d.ty + 1][d.tx + 1] = false; // the chair: only its owner goes there
       }
       g[3][17] = false; // máquina de café
       g[3][14] = g[3][15] = g[3][16] = false; // sofá
@@ -266,23 +264,30 @@ MiniOffice.extension((ext) => {
       if (p.status !== 'idle') return null;
       const room = p.room;
       const roll = Math.random();
-      if (roll < 0.3) return coffee(p);
+      // One person at a time at the coffee machine, and one visitor per desk.
+      const taken = (spot) => room.agents.some((o) => o !== p && [o.cur, ...o.queue].some((s) => s?.spot === spot));
+      if (roll < 0.3 && !taken('coffee')) return coffee(p);
       if (roll < 0.55) {
         const seat = room.sofa[0] ? (room.sofa[1] ? -1 : 1) : 0;
         if (seat >= 0) return sofa(p, seat);
       }
       if (roll < 0.82) {
-        const mates = room.agents.filter((o) => o !== p && o.visible && o.atSeat);
+        const mates = room.agents.filter((o) => o !== p && o.visible && o.atSeat && !taken(o.id));
         if (mates.length) return visit(p, pick(mates));
       }
-      return [{ type: 'pose', pose: 'stretch', dir: 'down', seated: false, dur: 2.2, doing: t('map.doing.stretching') }];
+      // Up from the chair, behind it.
+      return [
+        walkTo({ x: p.desk.tx + 1, y: p.desk.ty + 2 }, null, t('map.doing.stretching')),
+        { type: 'pose', pose: 'stretch', dir: 'down', seated: false, dur: 3, doing: t('map.doing.stretching') },
+        goSeat(p),
+      ];
     }
 
     function coffee(p) {
       return [
-        walkTo({ x: 17, y: 4 }, null, t('map.doing.goingCoffee')),
+        walkTo({ x: 17, y: 4 }, { x: 17 * T + 9, y: 4 * T + 2 }, t('map.doing.goingCoffee')), // within reach of the machine
         { type: 'pose', pose: 'use', dir: 'up', seated: false, dur: 2.5, doing: t('map.doing.makingCoffee') },
-        { type: 'pose', pose: 'drink', dir: 'down', seated: false, dur: 3, doing: t('map.doing.drinkingCoffee') },
+        { type: 'pose', pose: 'drink', dir: 'down', seated: false, dur: 3, spot: 'coffee', doing: t('map.doing.drinkingCoffee') },
         goSeat(p),
         { type: 'pose', pose: 'drink', dir: 'up', seated: true, dur: 4, doing: t('map.doing.drinkingAtDesk') },
       ];
@@ -308,6 +313,7 @@ MiniOffice.extension((ext) => {
           seated: false,
           dur: rand(3.5, 6),
           bubble: '…',
+          spot: mate.id,
           doing: t('map.doing.talking', { name: mate.name }),
         },
         goSeat(p),
@@ -361,12 +367,14 @@ MiniOffice.extension((ext) => {
     }
 
     function startStep(p, step, now) {
+      const fromSeat = p.seated;
       p.cur = step;
       step.start = now;
       p.atSeat = false;
       if (step.type === 'walk') {
         const path = findPath(p.room, tileOf(p), step.tile);
-        step.points = path.slice(1).map(tileCenter);
+        // Out of the chair by its side (the first tile's center), not through its back.
+        step.points = path.slice(fromSeat && p.y > 4 * T ? 0 : 1).map(tileCenter);
         if (step.endPx) step.points.push(step.endPx);
         p.seated = false;
         p.bubble = null;
@@ -425,6 +433,7 @@ MiniOffice.extension((ext) => {
           const dist = Math.hypot(dx, dy);
           if (Math.abs(dx) > Math.abs(dy)) p.dir = dx > 0 ? 'right' : 'left';
           else if (dist > 0.01) p.dir = dy > 0 ? 'down' : 'up';
+          if (dist > 0.01) p.heading = Math.atan2(dx, dy);
           if (dist <= budget) {
             p.x = pt.x;
             p.y = pt.y;
@@ -437,7 +446,6 @@ MiniOffice.extension((ext) => {
           }
         }
         p.pose = 'walk';
-        p.walkPhase += dt * 8;
         if (!step.points.length) p.cur = null;
         return;
       }
@@ -459,8 +467,7 @@ MiniOffice.extension((ext) => {
     const PITCH_MAX = (78 * Math.PI) / 180;
     const PITCH_START = (52 * Math.PI) / 180;
     const SCALE_MAX = 8; // the closest zoom, in screen px per world unit
-    const IDLE_FPS = 20; // nothing walks and the camera is still: draw at most this often
-    const DIRS = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
+    const IDLE_FPS = 30; // nothing walks and the camera is still: draw at most this often
     const CODE_COLORS = ['#7dd3fc', '#f9a8d4', '#86efac', '#fde68a', '#c4b5fd'];
 
     let THREE = null;
@@ -557,6 +564,7 @@ MiniOffice.extension((ext) => {
         screens: [],
         backWalls: [],
         lightAt: 0,
+        night: false,
       };
     }
 
@@ -574,19 +582,11 @@ MiniOffice.extension((ext) => {
 
     function dropPersonGl(p) {
       if (!p.gl) return;
-      gl?.crowd.remove(p.gl.sprite, p.gl.shadow, p.gl.ring);
-      p.gl.sprite.material.dispose();
+      gl?.crowd.remove(p.gl.shadow, p.gl.ring);
+      p.gl.avatar.dispose();
       p.gl.shadow.material.dispose();
       p.gl.ring.material.dispose();
       p.gl = null;
-    }
-
-    function dropSprites(id) {
-      for (const [k, s] of [...spriteCache]) {
-        if (id && !k.startsWith(`${id}|`)) continue;
-        s.tex.dispose();
-        spriteCache.delete(k);
-      }
     }
 
     // Frees the WebGL context and everything on it (the screen closed or is built again).
@@ -594,7 +594,6 @@ MiniOffice.extension((ext) => {
       if (!gl) return;
       disposeWorld();
       for (const p of people.values()) dropPersonGl(p);
-      dropSprites(null);
       gl.unitBox.dispose();
       gl.disc.dispose();
       gl.ring.dispose();
@@ -767,8 +766,8 @@ MiniOffice.extension((ext) => {
         box(g, '#3a3e48', x + 11, 13, z - 1, x + 21, 13.6, z + 3);
         box(g, '#23262e', x + 14, 13, z, x + 18, 16, z + 2);
         box(g, '#23262e', x + 6, 15, z - 0.5, x + 26, 29, z + 1.5);
-        box(g, '#d6d9e0', x + 10, 13, z + 5, x + 22, 13.8, z + 8);
-        box(g, '#d6d9e0', x + 24, 13, z + 5, x + 26, 14, z + 8);
+        box(g, '#d6d9e0', x + 10, 13, z + 8, x + 22, 13.8, z + 11);
+        box(g, '#d6d9e0', x + 24, 13, z + 8, x + 26, 14, z + 11);
         const seed = d.owner?.seed || 0;
         if (seed & 1) box(g, ['#f3f4f6', '#f3f4f6', '#6b4f3a', '#f3f4f6', '#f3f4f6', '#f3f4f6'].map(mat), x + 2, 13, z + 1, x + 6, 17, z + 5);
         if (seed & 2) box(g, '#fef3c7', x + 26, 13, z + 1, x + 31, 13.5, z + 7);
@@ -869,6 +868,7 @@ MiniOffice.extension((ext) => {
     // Light and windows follow the time of day (the room art's sky); checked once a minute.
     function updateDaylight() {
       const night = skyColor()[2];
+      gl.night = !!night;
       gl.hemi.color.set(night ? '#aab4e6' : '#ffffff');
       gl.hemi.intensity = night ? 1.35 : 2;
       gl.sun.color.set(night ? '#8090d0' : '#fff6e8');
@@ -879,90 +879,71 @@ MiniOffice.extension((ext) => {
       }
     }
 
-    // ---------- sprites ----------
-    // One texture per person, pose, direction and frame (freed when the person leaves the map).
-    const spriteCache = new Map();
-    function sprite(p, pose, dir, frame, seated) {
-      const key = `${p.id}|${pose}|${dir}|${frame}|${seated ? 1 : 0}`;
-      let s = spriteCache.get(key);
-      if (s) return s;
-      const r = Av.renderCharacter({ appearance: p.app, pose, dir, frame, seated });
-      const c = canvasOf(r.buf.w, r.buf.h);
-      c.getContext('2d').putImageData(new ImageData(r.buf.data, r.buf.w, r.buf.h), 0, 0);
-      s = { tex: pixelTexture(c), w: r.buf.w, h: r.buf.h, ax: r.ax, ay: r.ay, data: r.buf.data };
-      spriteCache.set(key, s);
-      return s;
-    }
+    // ---------- people ----------
+    // Each person is one skinned mesh dressed from the avatar kit (avatars/, see its README.md).
+    // The kit is made in units of 10 world units, looks at +z and its clips have the pose names.
+    const KIT_SCALE = 10;
+    const ANGLES = { up: Math.PI, down: 0, left: -Math.PI / 2, right: Math.PI / 2 };
+    const SEATED_CLIPS = { raise_hand: 'raise_hand_seated', drink: 'drink_seated' };
+    // Where a seated person goes from their spot: [forward, up]. The sofa seat is higher than a chair's.
+    const CHAIR = [7.5, 0];
+    const SOFA = [4, 1];
+    const SIT_UP = 2.6; // how far the sitting clips raise the body
 
-    function frameFor(p, now) {
-      if (p.pose === 'walk') return Math.floor(p.walkPhase) % 4;
-      if (p.pose === 'type') return Math.floor(now * 7 + (p.seed % 7)) % 4;
-      if (p.pose === 'talk') return Math.floor(now * 4) % 2;
-      return Math.floor(now * 1.3 + (p.seed % 5) * 0.37) % 2;
-    }
-
-    // The sprite direction as seen from the camera: walking "right" in the world looks like
-    // walking left when the camera is on the other side.
-    function viewDir(dir) {
-      const [x, z] = DIRS[dir] || DIRS.up;
-      const ahead = -x * Math.sin(cam.yaw) - z * Math.cos(cam.yaw);
-      const right = x * Math.cos(cam.yaw) - z * Math.sin(cam.yaw);
-      if (Math.abs(ahead) >= Math.abs(right) - 1e-6) return ahead > 0 ? 'up' : 'down';
-      return right > 0 ? 'right' : 'left';
-    }
-
-    // Seen from above, an upright sprite looks squashed: stretch it back, more the higher the camera.
-    const stretch = () => clamp(0.75 / Math.cos(cam.pitch), 1, 2);
-    // Seated sprites sit on the chair (or the sofa), not on the floor.
-    const SEAT_Y = 6;
-    const liftOf = (p) => (p.seated ? SEAT_Y : 0);
-    const SEAT_PULL = 12; // deeper than a chair or sofa seat
-    let toCam = null; // made once three.js is loaded
+    let kit = null; // the avatar kit, while the map is open
 
     function personGl(p) {
       if (p.gl) return p.gl;
-      const sprite = new THREE.Mesh(gl.plane, new THREE.MeshBasicMaterial({ transparent: true, alphaTest: 0.3 }));
-      sprite.userData.person = p;
+      const avatar = kit.avatar(p.app);
+      avatar.object.scale.setScalar(KIT_SCALE);
       const shadow = new THREE.Mesh(gl.disc, new THREE.MeshBasicMaterial({ color: '#000000', transparent: true, opacity: 0.22, depthWrite: false }));
       const ring = new THREE.Mesh(gl.ring, new THREE.MeshBasicMaterial({ color: '#fde047', transparent: true, opacity: 0.9, depthWrite: false }));
-      sprite.renderOrder = 2;
       shadow.renderOrder = 1;
       ring.renderOrder = 1;
-      gl.crowd.add(sprite, shadow, ring);
-      p.gl = { sprite, shadow, ring, sp: null };
+      gl.crowd.add(avatar.object, shadow, ring);
+      p.gl = { avatar, shadow, ring, top: 0, at: 0, turn: null, sit: p.seated ? 1 : 0, seat: CHAIR };
       return p.gl;
     }
 
+    // Puts the person where the simulation says, easing turns and sitting down, and moves the clip.
     function placePerson(p, now) {
-      const g = personGl(p);
       const show = p.visible && !!p.room;
-      g.sprite.visible = show;
-      g.shadow.visible = show && !p.seated;
+      if (!show && !p.gl) return;
+      const g = personGl(p);
+      const { object } = g.avatar;
+      object.visible = show;
+      g.shadow.visible = show;
       g.ring.visible = show && (p === selected || p === hovered);
-      if (!show) return;
-      const sp = sprite(p, p.pose, viewDir(p.dir), frameFor(p, now), p.seated);
-      const wx = p.room.ox + p.x;
-      const wz = p.room.oy + p.y;
-      const k = stretch();
-      const m = g.sprite;
-      if (g.sp !== sp) {
-        m.material.map = sp.tex;
-        m.material.needsUpdate = !g.sp;
-        g.sp = sp;
+      if (!show) {
+        g.at = 0;
+        return;
       }
-      m.material.opacity = p.alpha;
-      m.rotation.set(0, cam.yaw, 0);
-      m.scale.set(sp.w, sp.h * k, 1);
-      const off = sp.w / 2 - sp.ax;
-      m.position.set(wx + Math.cos(cam.yaw) * off, liftOf(p) + (sp.ay - sp.h / 2) * k, wz - Math.sin(cam.yaw) * off);
-      // A seated sprite stands inside the seat it is on, which would hide the legs: pull it
-      // toward the camera, along the line of sight, so it lands in the same place on screen.
-      if (p.seated) m.position.addScaledVector((toCam ||= new THREE.Vector3()).copy(gl.camera.position).sub(m.position).normalize(), SEAT_PULL);
+      const dt = g.at ? Math.min(0.1, now - g.at) : 0;
+      const k = g.at ? 1 - Math.exp(-14 * dt) : 1;
+      const clip = (p.seated && SEATED_CLIPS[p.pose]) || p.pose;
+      g.avatar.play(clip, g.at ? {} : { fade: 0, at: (p.seed % 97) / 97 });
+      g.avatar.update(dt);
+      g.avatar.tint(gl.night ? 0.78 : 1);
+      g.avatar.fade(p.alpha);
+      g.at = now;
+
+      const heading = p.pose === 'walk' && p.heading !== undefined ? p.heading : ANGLES[p.dir];
+      g.turn = g.turn === null ? heading : g.turn + angleTo(g.turn, heading) * k;
+      if (p.seated) g.seat = p.cur?.type === 'sofa' ? SOFA : CHAIR;
+      g.sit += ((p.seated ? 1 : 0) - g.sit) * k;
+      if (Math.abs(g.sit - (p.seated ? 1 : 0)) < 0.01) g.sit = p.seated ? 1 : 0;
+      else busy = true; // keep drawing every frame until they are seated or up
+      const seatDir = g.seat === SOFA ? 1 : -1; // sofas look at the camera's start side, desks away from it
+      const wx = p.room.ox + p.x;
+      const wz = p.room.oy + p.y + g.seat[0] * seatDir * g.sit;
+      object.position.set(wx, g.seat[1] * g.sit, wz);
+      object.rotation.y = g.turn;
+      g.top = g.avatar.height * KIT_SCALE + (g.seat[1] + SIT_UP) * g.sit;
       g.shadow.position.set(wx, 0.2, wz);
-      g.shadow.scale.set(6.5, 1, 3);
-      g.shadow.material.opacity = 0.22 * p.alpha;
+      g.shadow.scale.set(7, 1, 5.5);
+      g.shadow.material.opacity = 0.2 * p.alpha * (1 - g.sit);
       g.ring.position.set(wx, 0.3, wz);
-      g.ring.scale.set(8.5, 1, 5);
+      g.ring.scale.set(10, 1, 10);
       g.ring.material.color.set(p === selected ? '#fde047' : '#ffffff');
       g.ring.material.opacity = (p === selected ? 0.95 : 0.7) * p.alpha;
     }
@@ -1163,7 +1144,6 @@ MiniOffice.extension((ext) => {
         sync();
       }
       if (vw !== el.canvas.clientWidth || vh !== el.canvas.clientHeight) resize();
-      busy = false;
       for (const p of people.values()) {
         if (!p.room) continue;
         update(p, now, dt);
@@ -1192,7 +1172,11 @@ MiniOffice.extension((ext) => {
         paintScreen(s.canvas.getContext('2d'), p, key);
         s.tex.needsUpdate = true;
       }
-      for (const p of people.values()) placePerson(p, now);
+      busy = false;
+      for (const p of people.values()) {
+        placePerson(p, now);
+        if (p.visible && (p.cur?.type === 'walk' || p.fade)) busy = true;
+      }
       gl.renderer.render(gl.scene, gl.camera);
       drawOverlay(now);
     }
@@ -1201,11 +1185,10 @@ MiniOffice.extension((ext) => {
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, el.canvas.width, el.canvas.height);
       ctx.imageSmoothingEnabled = false;
-      const k = stretch();
       for (const p of people.values()) {
-        if (!p.visible || !p.room || !(p.bubble || p.stuck)) continue;
-        const top = (p.seated ? 27 : 32) * k + liftOf(p) + 3;
-        const s = project(p.room.ox + p.x, top, p.room.oy + p.y);
+        if (!p.visible || !p.gl || !(p.bubble || p.stuck)) continue;
+        const at = p.gl.avatar.object.position;
+        const s = project(at.x, p.gl.top + 3, at.z);
         if (s.behind) continue;
         const z = Math.max(1, s.k);
         ctx.setTransform(z * dpr, 0, 0, z * dpr, (s.x + 7 * z) * dpr, s.y * dpr);
@@ -1272,7 +1255,7 @@ MiniOffice.extension((ext) => {
       for (const p of people.values()) {
         if (!p.visible || !p.room) continue;
         if (!showAll && p !== hovered && p !== selected) continue;
-        const s = project(p.room.ox + p.x, 0, p.room.oy + p.y + 4);
+        const s = project(p.room.ox + p.x, 0, p.room.oy + p.y + 6);
         if (s.behind) continue;
         const w = ctx.measureText(p.name).width + 12;
         ctx.globalAlpha = p.alpha;
@@ -1305,22 +1288,32 @@ MiniOffice.extension((ext) => {
       return { x: e.clientX - b.left, y: e.clientY - b.top };
     }
 
-    // The person under a screen point: a ray through the sprites, skipping their clear pixels.
+    // The person under a screen point: the ray against a ball (head) and a capsule (body).
     function personAt(sx, sy) {
       if (!gl) return null;
       placeCamera();
       gl.raycaster.setFromCamera(new THREE.Vector2((sx / vw) * 2 - 1, -(sy / vh) * 2 + 1), gl.camera);
-      const meshes = [];
-      for (const p of people.values()) if (p.gl?.sprite.visible) meshes.push(p.gl.sprite);
-      for (const hit of gl.raycaster.intersectObjects(meshes, false)) {
-        const p = hit.object.userData.person;
-        const sp = p.gl.sp;
-        if (!sp || !hit.uv) continue;
-        const cx = clamp(Math.floor(hit.uv.x * sp.w), 0, sp.w - 1);
-        const cy = clamp(Math.floor((1 - hit.uv.y) * sp.h), 0, sp.h - 1);
-        if (sp.data[(cy * sp.w + cx) * 4 + 3] > 100) return p;
+      const { ray } = gl.raycaster;
+      const low = new THREE.Vector3();
+      const high = new THREE.Vector3();
+      let best = null;
+      let near = Infinity;
+      for (const p of people.values()) {
+        if (!p.gl?.avatar.object.visible) continue;
+        const at = p.gl.avatar.object.position;
+        const up = SIT_UP * p.gl.sit;
+        low.set(at.x, at.y + up + 4, at.z);
+        high.set(at.x, at.y + up + 11, at.z);
+        let hit = ray.distanceSqToSegment(low, high) < 6 * 6;
+        high.y = at.y + up + 19;
+        hit ||= ray.distanceSqToPoint(high) < 8 * 8;
+        const dist = high.distanceToSquared(ray.origin);
+        if (hit && dist < near) {
+          near = dist;
+          best = p;
+        }
       }
-      return null;
+      return best;
     }
 
     function roomAt(sx, sy) {
@@ -1537,6 +1530,7 @@ MiniOffice.extension((ext) => {
     function init(o) {
       opts = o;
       THREE = o.THREE;
+      kit = o.kit;
       const root = o.root;
       el = {
         root,
@@ -1655,7 +1649,7 @@ MiniOffice.extension((ext) => {
       const o = opts;
       opts = null;
       THREE = null; // let the library go (the screen loads it again)
-      toCam = null;
+      kit = null;
       if (was) o?.onToggle?.(false);
     }
 
@@ -1735,6 +1729,15 @@ MiniOffice.extension((ext) => {
       })),
     }));
 
+  // The avatar kit: every body, hair and piece of clothing in one .glb, and the code that dresses a
+  // person from it. Read again on each open, so nothing of it stays in memory with the map closed.
+  async function loadKit(THREE) {
+    const url = (file) => new URL(`avatars/${file}`, SCRIPT_SRC).href;
+    const [{ createKit }, file] = await Promise.all([import(url('avatar.js')), fetch(url('kit.glb'))]);
+    if (!file.ok) throw new Error(`kit.glb: ${file.status}`);
+    return createKit(THREE, await new THREE.GLTFLoader().parseAsync(await file.arrayBuffer(), ''));
+  }
+
   function markup() {
     const root = document.createElement('div');
     root.className = 'om-root';
@@ -1792,8 +1795,12 @@ MiniOffice.extension((ext) => {
       const root = markup();
       body.append(root);
       const id = ++shown;
-      loadThree().then(
-        (THREE) => {
+      const load = async () => {
+        const THREE = await loadThree();
+        return { THREE, kit: await loadKit(THREE) };
+      };
+      load().then(
+        ({ THREE, kit }) => {
           if (id !== shown || !root.isConnected) {
             if (!ext.view.isOpen()) unloadThree(); // it finished loading after the screen left
             return;
@@ -1802,6 +1809,7 @@ MiniOffice.extension((ext) => {
             root,
             t,
             THREE,
+            kit,
             getRooms,
             onOpen: (agentId) => ext.agents.open(agentId), // the conversation takes the main stage
             onAnswer: (agentId, allow) => ext.agents.answer(agentId, allow),
@@ -1815,7 +1823,7 @@ MiniOffice.extension((ext) => {
         (err) => {
           console.warn('[office-map]', err);
           const none = root.querySelector('.om-none');
-          none.textContent = t('map.noGl');
+          none.textContent = t('map.noLoad');
           none.hidden = false;
         },
       );

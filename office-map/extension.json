@@ -1,12 +1,12 @@
 {
   "id": "office-map",
   "name": "Office map",
-  "version": "2.0.2",
+  "version": "3.0.0",
   "author": "Mini Office",
   "description": {
-    "en": "All offices in a 3D world you can turn around, live, with the pixel-art employees: who is working, free, calling or away. Click an employee to follow them, answer a permission request or open the conversation.",
-    "pt-BR": "Todos os escritórios num mundo 3D que dá para girar, ao vivo, com os funcionários em pixel art: quem está trabalhando, livre, chamando ou fora. Clique num funcionário para seguir, responder um pedido de permissão ou abrir a conversa.",
-    "es": "Todas las oficinas en un mundo 3D que se puede girar, en vivo, con los empleados en pixel art: quién trabaja, está libre, llama o está fuera. Haz clic en un empleado para seguirlo, responder un pedido de permiso o abrir la conversación."
+    "en": "All offices in a 3D world you can turn around, live, with the employees in 3D too: who is working, free, calling or away. Click an employee to follow them, answer a permission request or open the conversation.",
+    "pt-BR": "Todos os escritórios num mundo 3D que dá para girar, ao vivo, com os funcionários também em 3D: quem está trabalhando, livre, chamando ou fora. Clique num funcionário para seguir, responder um pedido de permissão ou abrir a conversa.",
+    "es": "Todas las oficinas en un mundo 3D que se puede girar, en vivo, con los empleados también en 3D: quién trabaja, está libre, llama o está fuera. Haz clic en un empleado para seguirlo, responder un pedido de permiso o abrir la conversación."
   },
   "renderer": "renderer.js",
   "style": "style.css",

@@ -1,7 +1,7 @@
 # Office map
 
 Every office in a 3D world, live. The rooms are low-poly 3D and the camera turns around them; the
-employees are the same pixel-art characters as in the app, standing up and facing the camera.
+employees are 3D versions of their avatars, with the same hair, clothes and colors as in the app.
 
 ## What it shows
 
@@ -44,6 +44,16 @@ Esc closes the card, then the map.
 
 The walls, floor and sofa of each room are picked in the office form (**Settings** on the office
 panel). That part stays in the app, so the office panel still draws the room with the map turned off.
+
+## The avatars
+
+`avatars/kit.glb` has every piece of the app's avatar editor, the skeleton and the animations, and
+`avatars/avatar.js` dresses one person from it. Both are copies: they are made in the app's repo, in
+`design/avatars-3d` (Blender scripts). Change them there and copy them here. An option of the editor
+that the kit does not have yet is left out (a new hairstyle shows as bald).
+
+The map needs a Mini Office version that lets extensions `fetch` their own files. An older one shows
+a message asking to update.
 
 ## three.js
 

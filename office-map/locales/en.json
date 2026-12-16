@@ -4,6 +4,7 @@
   "map.fit": "See all",
   "map.none": "No one hired yet.",
   "map.noGl": "The 3D map needs WebGL, and it isn't available here.",
+  "map.noLoad": "The map could not load. Update Mini Office and try again.",
   "map.inOffice": "{n}/{total} in the office",
   "map.noProfession": "No profession set",
   "map.notIn": "Not in the office right now",

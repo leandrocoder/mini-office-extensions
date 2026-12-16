@@ -403,7 +403,9 @@ come and go. An extension with a screen or buttons also gets **Icons on** (bar o
 bar), saved as `options.<id>.bar` when it differs from the manifest's `bar`.
 
 The window's Content Security Policy only lets scripts, styles, images and fonts come from the app
-and from `mo-ext://`; a window part cannot load code from the internet.
+and from `mo-ext://`; a window part cannot load code from the internet. `fetch()` and `import()` work
+for the extension's own files too (`new URL('data.json', SCRIPT_SRC)`, with `SCRIPT_SRC` read from
+`document.currentScript.src` when the script starts), and nowhere else: to reach the internet, use `main.js`.
 
 ## Phone screen (`phone.js`)
 

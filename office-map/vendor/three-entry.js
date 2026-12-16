@@ -1,6 +1,10 @@
 // The parts of three.js the office map uses. Built into three.min.js (see README.md).
+export { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 export {
+  AnimationMixer,
   BoxGeometry,
+  BufferAttribute,
+  BufferGeometry,
   CanvasTexture,
   CircleGeometry,
   CylinderGeometry,
@@ -9,6 +13,7 @@ export {
   HemisphereLight,
   IcosahedronGeometry,
   LinearMipmapLinearFilter,
+  Matrix4,
   Mesh,
   MeshBasicMaterial,
   MeshLambertMaterial,
@@ -19,6 +24,9 @@ export {
   RepeatWrapping,
   RingGeometry,
   Scene,
+  ShaderMaterial,
+  Skeleton,
+  SkinnedMesh,
   SRGBColorSpace,
   Vector2,
   Vector3,
