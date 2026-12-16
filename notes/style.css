@@ -77,10 +77,9 @@
   display: flex;
   flex-direction: column;
   margin: 0 16px 16px;
-  padding: 12px 14px;
-  font-size: 14px;
+  overflow: hidden;
   color: var(--text);
-  background: var(--sidebar-bg);
+  background: var(--bg);
   border: 1px solid var(--border);
   border-radius: 9px;
 }
@@ -534,4 +533,157 @@
 
 .hub-note-list li {
   cursor: pointer;
+}
+
+/* ---------- Find and replace (VS Code's find box) ---------- */
+
+/* Room over the first line while the box is open (FIND_SPACE in editor.js, plus CodeMirror's 4px). */
+#notes .cm-editor:has(.nt-find) .cm-content {
+  padding-top: 40px;
+}
+
+.nt-find {
+  display: flex;
+  width: 419px;
+  max-width: calc(100vw - 60px);
+  padding: 4px 4px 4px 2px;
+  box-sizing: border-box;
+  font: 13px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  color: #cccccc;
+  background: #202020;
+  border: 1px solid #454545;
+  border-top: 0;
+  border-radius: 0 0 4px 4px;
+  box-shadow: 0 0 8px 2px #0000005c;
+}
+
+.nt-find button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin: 0;
+  padding: 0;
+  color: inherit;
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.nt-find button:hover:not(:disabled) {
+  background: #5a5d5e50;
+}
+
+.nt-find button:focus-visible {
+  border-color: #0078d4;
+  outline: none;
+}
+
+.nt-find button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.nt-find .nt-find-toggle {
+  align-self: stretch;
+  width: 18px;
+  margin-right: 3px;
+  border-radius: 3px;
+}
+
+.nt-find-rows {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.nt-find-row {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.nt-find-row[hidden] {
+  display: none;
+}
+
+.nt-find-box {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: 0 0 221px;
+  height: 26px;
+  padding-right: 3px;
+  box-sizing: border-box;
+  background: #313131;
+  border: 1px solid #3c3c3c;
+  border-radius: 4px;
+}
+
+.nt-find-box:focus-within {
+  border-color: #0078d4;
+}
+
+.nt-find-box.invalid {
+  border-color: #be1100;
+}
+
+.nt-find-box input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  margin: 0;
+  padding: 0 0 0 6px;
+  font: inherit;
+  color: #cccccc;
+  background: none;
+  border: 0;
+  outline: none;
+}
+
+.nt-find-box input::placeholder {
+  color: #989898;
+}
+
+.nt-find .nt-find-opt {
+  width: 20px;
+  height: 20px;
+  border-radius: 3px;
+}
+
+.nt-find .nt-find-opt.on,
+.nt-find .nt-find-btn.on {
+  color: #ffffff;
+  background: #2489db82;
+  border-color: #2488db;
+}
+
+.nt-find .nt-find-btn {
+  width: 22px;
+  height: 22px;
+}
+
+.nt-find-count {
+  flex: 1;
+  min-width: 0;
+  padding-left: 3px;
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nt-find-count.none {
+  color: #f85149;
+}
+
+.nt-codicon {
+  display: block;
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  fill: currentColor;
 }

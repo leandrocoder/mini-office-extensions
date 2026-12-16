@@ -14,7 +14,9 @@ A list of notes per office. Each note has an owner: you or an agent.
   the search, one more goes back to the rendered note.
 - The checkboxes of task lists can be clicked on the rendered note, and the `[ ]` / `[x]` in the
   text changes with them.
-- It saves by itself while you type. A new note left empty goes away.
+- The editor is the same as the Code extension's: line numbers, folding, several cursors and VS Code's
+  find box. Long lines wrap.
+- It saves by itself while you type (`⌘S` saves right away). A new note left empty goes away.
 - The round buttons above the list filter by author.
 - **Owner** changes who the note belongs to.
 

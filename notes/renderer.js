@@ -1,10 +1,10 @@
 // Notes extension, window part: its own screen (icon on the left bar) with the offices on the
 // side bar and the notes of the selected one in the center: the list on the left (filter by
 // author), the open note on the right. A note opens rendered (tables, lists, code...); "Edit" (or
-// a double click) switches to the app's Markdown editor, and Esc or "View" goes back. An empty
-// note opens in the editor. Saves by itself a moment after you stop typing. ⌘F (Ctrl+F) opens find
-// and replace (in the editor, so from the rendered note it switches to it), and the task list
-// checkboxes of the rendered note can be clicked.
+// a double click) switches to the Markdown editor (editor.js, the same as the Code extension's),
+// and Esc or "View" goes back. An empty note opens in the editor. Saves by itself a moment after
+// you stop typing. ⌘F (Ctrl+F) opens find and replace (in the editor, so from the rendered note it
+// switches to it), and the task list checkboxes of the rendered note can be clicked.
 //
 // Also: who can edit what (the agents' access) at the bottom of the side bar, a box on the office
 // panel, "Notes…" in the agent's ⋯ menu, "Notes: <office>" in the palette (⌘P), and the offices
@@ -13,6 +13,7 @@ MiniOffice.extension((ext) => {
   const { el, button } = ext.ui;
   const t = ext.t;
   const SAVE_DELAY_MS = 400;
+  const SCRIPT_SRC = document.currentScript?.src || '';
 
   let notes = {}; // cwd -> [{ id, author, authorName, text, createdAt, updatedAt }]
   let access = 'project';
@@ -22,7 +23,10 @@ MiniOffice.extension((ext) => {
   let openId = null; // id of the open note
   let authorFilter = null; // only the notes of this author ('me' or an agent id)
   let saveTimer = null;
-  let dirty = false;
+  let dirty = false; // text not sent to main.js yet
+  let saving = 0; // saves main.js did not answer yet
+  let held = null; // the open note's text as main.js sent it while you were writing
+  let editor = null; // editor.js, loaded when the screen first opens
   let editing = false; // the open note is in the editor (else it shows rendered)
   let body = null; // the screen body while it is open
 
@@ -51,7 +55,7 @@ MiniOffice.extension((ext) => {
     loaded = true;
     keepOffices();
     ext.hub.refresh();
-    if (isShown()) selectNote(pickNote(), { focus: false });
+    if (isShown() && editor) selectNote(pickNote(), { focus: false });
     ext.side.rerender();
   }
 
@@ -62,7 +66,39 @@ MiniOffice.extension((ext) => {
     if (!dirty) return;
     dirty = false;
     const note = openNote();
-    if (note) ext.invoke('update', selected, note.id, note.text);
+    if (!note) return;
+    saving++;
+    ext
+      .invoke('update', selected, note.id, note.text)
+      .catch(() => {})
+      .finally(() => {
+        saving--;
+        settle();
+      });
+  }
+
+  // main.js saves the text without the spaces and empty lines at its end, and sends it back. That
+  // is not a change: the editor keeps what you typed (else the space or the Enter you just typed
+  // would go away in the middle of the writing).
+  const sameText = (a, b) => a.trimEnd() === b.trimEnd();
+
+  function takeText(text) {
+    if (sameText(editor.value, text)) return;
+    editor.sync(text);
+    if (!editing) renderView({ keepScroll: true });
+  }
+
+  // Everything you wrote is saved: if the note ended up with another text (an agent changed it
+  // after your save), show it.
+  function settle() {
+    if (dirty || saving || held === null) return;
+    const text = held;
+    held = null;
+    const note = openNote();
+    if (!note || !isShown() || sameText(note.text, text)) return;
+    note.text = text;
+    takeText(text);
+    renderList();
   }
 
   // Left a new note without writing anything: it goes away.
@@ -90,22 +126,21 @@ MiniOffice.extension((ext) => {
 
   // A change from an agent, the phone or a save. The note you are writing keeps your text.
   ext.on('changed', ({ cwd, notes: list }) => {
-    const mine = selected === cwd && dirty ? openNote() : null;
-    const next = (list || []).map((n) => (mine && n.id === mine.id ? mine : n));
+    const mine = selected === cwd && (dirty || saving) ? openNote() : null;
+    const next = (list || []).map((n) => {
+      if (n.id !== mine?.id) return n;
+      held = n.text;
+      return { ...n, text: mine.text };
+    });
     if (next.length) notes[cwd] = next;
     else delete notes[cwd];
     keepOffices();
     ext.hub.refresh();
     ext.side.rerender();
-    if (!isShown() || selected !== cwd) return;
+    if (!isShown() || !editor || selected !== cwd) return;
     const note = openNote();
     if (!note) return selectNote(visibleNotes()[0]?.id || null, { focus: false });
-    if (!mine && editor.value !== note.text) {
-      const { scrollTop } = editor;
-      editor.setValue(note.text);
-      editor.scrollTop = scrollTop;
-      if (!editing) renderView({ keepScroll: true });
-    }
+    if (!mine) takeText(note.text);
     renderList();
   });
 
@@ -142,7 +177,35 @@ MiniOffice.extension((ext) => {
     </section>`;
   const q = (sel) => root.querySelector(sel);
   const listEl = q('#notes-list');
-  const editor = ext.ui.markdownEditor(q('#notes-text'), { onChange: onInput });
+
+  function loadScript(file) {
+    return new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = new URL(file, SCRIPT_SRC).href;
+      script.onload = () => {
+        script.remove();
+        resolve();
+      };
+      script.onerror = () => {
+        script.remove();
+        reject(new Error(`${file} did not load`));
+      };
+      document.head.append(script);
+    });
+  }
+
+  let editorLoad = null;
+  function loadEditor() {
+    editorLoad ||= Promise.all([loadScript('vendor/editor.min.js'), loadScript('editor.js')])
+      .then(() => {
+        editor = window.MiniOfficeNotesEditor.create(window.MiniOfficeNotesCM, q('#notes-text'), { ext, onChange: onInput, onSave: flush });
+      })
+      .catch((err) => {
+        editorLoad = null; // opening the screen again tries again
+        throw err;
+      });
+    return editorLoad;
+  }
 
   const isShown = () => body && ext.view.isOpen();
   // The app's office switcher (top bar): the screen shows the picked office. Older apps have
@@ -243,14 +306,14 @@ MiniOffice.extension((ext) => {
     if (!box || !note || !ext.ui.toggleTask) return;
     const text = ext.ui.toggleTask(note.text, box.dataset.task, box.checked);
     if (text === null) return renderView({ keepScroll: true });
-    editor.setValue(text);
+    editor.sync(text);
     onInput();
   });
   // ⌘F / Ctrl+F while the screen is open: find and replace in the editor.
   function onFindKey(ev) {
     const mod = ev.metaKey || ev.ctrlKey;
     if (!mod || ev.altKey || ev.shiftKey || ev.key.toLowerCase() !== 'f') return;
-    if (!isShown() || !openNote() || !editor.openSearch) return;
+    if (!isShown() || !editor || !openNote()) return;
     // In the editor CodeMirror opens it by itself.
     if (ev.target.closest?.('#notes .cm-editor')) return;
     ev.preventDefault();
@@ -263,7 +326,7 @@ MiniOffice.extension((ext) => {
   // escape hook, below).
   function escape() {
     // The find panel closes first.
-    if (editor.closeSearch?.()) return true;
+    if (editor?.closeSearch()) return true;
     if (!editing || !openNote()?.text.trim()) return false;
     setEditing(false);
     q('#notes-view').focus();
@@ -289,6 +352,16 @@ MiniOffice.extension((ext) => {
       openId = null;
       authorFilter = null;
     }
+    if (!editor) {
+      loadEditor().then(
+        () => isShown() && ext.view.rerender(),
+        (err) => {
+          console.error('[notes]', err);
+          if (isShown()) body.replaceChildren(el('p', 'hint', t('editorFailed')));
+        },
+      );
+      return;
+    }
     if (!loaded) return;
     if (!openNote()) selectNote(pickNote(), { focus: false });
     else renderList();
@@ -297,9 +370,9 @@ MiniOffice.extension((ext) => {
   function selectNote(id, { focus = true } = {}) {
     if (id !== openId) leaveNote();
     openId = id;
+    held = null;
     const note = openNote();
-    editor.setValue(note?.text || '');
-    editor.setPlaceholder(t('placeholder'));
+    editor.open(note?.text || '');
     editor.scrollTop = 0;
     renderList();
     // Empty notes (new ones) open in the editor; the others rendered.
