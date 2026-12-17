@@ -6,7 +6,7 @@ The open pull requests of the current office's GitHub repos, yours by default.
   repo with a GitHub remote. When the folder is not a repo, the repos right inside it (one level
   down) count. Only that office is looked at.
 - **The screen** (its icon on the activity bar, or **Pull requests** in the palette ⌘P): the PRs
-  grouped by repo. Filters: **Mine** (the default), **Asking my review** and **All**. Each filter
+  grouped by repo, only the repos with PRs in the picked filter. Filters: **Mine** (the default), **Asking my review** and **All**. Each filter
   is a search on GitHub, so **Mine** only brings yours. Each PR shows the CI (green passing, red
   failing, yellow running), draft, approved or changes requested, who opened it, the branch and
   when it last changed. Clicking it opens the PR on GitHub.

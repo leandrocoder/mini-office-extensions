@@ -165,12 +165,14 @@ MiniOffice.extension((ext) => {
     }
 
     const emptyKey = filter === 'mine' ? 'empty.mine' : filter === 'review' ? 'empty.review' : 'empty.repo';
-    for (const repo of result.repos) {
+    // Only the repos with PRs in this filter (and the ones that failed to load, so you know).
+    const shown = result.repos.filter((repo) => repo.error || repo.prs.length);
+    if (!shown.length) wrap.append(el('p', 'hint', t(emptyKey)));
+    for (const repo of shown) {
       const link = repo.url ? button('link', t('repo.open'), () => ext.ui.openExternal(`${repo.url}/pulls`)) : null;
       const box = ext.ui.section(`${repo.repo} · ${repo.prs.length}`, link);
       box.classList.add('prs-repo');
       if (repo.error) box.append(el('p', 'prs-error', errorText(repo.error)));
-      else if (!repo.prs.length) box.append(el('p', 'hint', t(emptyKey)));
       else {
         const ul = el('ul', 'prs-list');
         ul.append(...repo.prs.map(prRow));
