@@ -1,6 +1,6 @@
 // Pull requests extension, the logic without Electron (tested in test/pull-requests.test.js).
-// Finds the GitHub repos of every office (the office folder itself, or the repos one level inside
-// it when the folder is not a repo) and lists their open PRs with the GitHub CLI (gh).
+// Finds the GitHub repos of an office (its folder, or the repos one level inside it when the folder
+// is not a repo) and lists their open PRs with the GitHub CLI (gh).
 const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
@@ -100,21 +100,32 @@ async function inBatches(items, size, fn) {
   return out;
 }
 
-// Every office's repos and their open PRs.
-// offices: [{ cwd, name }]. gh(args, cwd) -> stdout. repoOf caches folder -> 'owner/repo' | null.
-// -> { at, login, error, repos: [{ repo, url, offices: [cwd], dirs: [dir], prs, error }] }
-async function collect(offices, { gh, repoOf = new Map(), now = Date.now } = {}) {
-  let login = '';
-  try {
-    login = String(await gh(['api', 'user', '--jq', '.login'])).trim();
-  } catch (err) {
-    if (err.kind === 'noGh' || err.kind === 'noAuth') return { at: now(), login: '', error: err.kind, repos: [] };
+// What `gh pr list` gets for each filter: the search happens on GitHub, so "mine" only brings yours.
+const FILTER_ARGS = {
+  mine: ['--author', '@me'],
+  review: ['--search', 'review-requested:@me'],
+  all: [],
+};
+const FILTERS = Object.keys(FILTER_ARGS);
+
+// The open PRs of one office's repos.
+// gh(args, cwd) -> stdout. repoOf caches folder -> { name, url } | null. login: who you are on
+// GitHub, when already known (asked once otherwise).
+// -> { at, cwd, filter, login, error, repos: [{ repo, url, dirs: [dir], prs, error }] }
+async function collect(cwd, filter, { gh, repoOf = new Map(), login = '', now = Date.now } = {}) {
+  if (!FILTERS.includes(filter)) filter = 'mine';
+  const base = { cwd, filter };
+  if (!login) {
+    try {
+      login = String(await gh(['api', 'user', '--jq', '.login'])).trim();
+    } catch (err) {
+      if (err.kind === 'noGh' || err.kind === 'noAuth') return { ...base, at: now(), login: '', error: err.kind, repos: [] };
+    }
   }
 
   // Folder -> GitHub repo. A folder whose remote is not on GitHub stays out (null).
-  const dirs = [];
-  for (const office of offices) for (const dir of repoDirs(office.cwd)) dirs.push({ cwd: office.cwd, dir });
-  await inBatches(dirs, PARALLEL, async ({ dir }) => {
+  const dirs = repoDirs(cwd);
+  await inBatches(dirs, PARALLEL, async (dir) => {
     if (repoOf.has(dir)) return;
     try {
       const info = JSON.parse(await gh(['repo', 'view', '--json', 'nameWithOwner,url'], dir));
@@ -126,26 +137,25 @@ async function collect(offices, { gh, repoOf = new Map(), now = Date.now } = {})
   });
 
   const byRepo = new Map();
-  for (const { cwd, dir } of dirs) {
+  for (const dir of dirs) {
     const info = repoOf.get(dir);
     if (!info) continue;
-    const entry = byRepo.get(info.name) || { repo: info.name, url: info.url, offices: [], dirs: [], prs: [], error: null };
-    if (!entry.offices.includes(cwd)) entry.offices.push(cwd);
-    if (!entry.dirs.includes(dir)) entry.dirs.push(dir);
+    const entry = byRepo.get(info.name) || { repo: info.name, url: info.url, dirs: [], prs: [], error: null };
+    entry.dirs.push(dir);
     byRepo.set(info.name, entry);
   }
 
   const repos = [...byRepo.values()];
   await inBatches(repos, PARALLEL, async (entry) => {
     try {
-      const out = await gh(['pr', 'list', '-R', entry.repo, '--state', 'open', '--limit', String(PR_LIMIT), '--json', FIELDS]);
-      entry.prs = summarize(JSON.parse(out));
+      const args = ['pr', 'list', '-R', entry.repo, '--state', 'open', ...FILTER_ARGS[filter], '--limit', String(PR_LIMIT), '--json', FIELDS];
+      entry.prs = summarize(JSON.parse(await gh(args)));
     } catch (err) {
       entry.error = err.kind || 'failed';
     }
   });
   repos.sort((a, b) => a.repo.localeCompare(b.repo));
-  return { at: now(), login, error: null, repos };
+  return { ...base, at: now(), login, error: null, repos };
 }
 
-module.exports = { collect, summarize, checksState, repoDirs, errorKind, ghRunner, FIELDS };
+module.exports = { collect, FILTERS, summarize, checksState, repoDirs, errorKind, ghRunner, FIELDS };

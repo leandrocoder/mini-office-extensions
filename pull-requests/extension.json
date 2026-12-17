@@ -5,12 +5,12 @@
     "pt-BR": "Pull requests",
     "es": "Pull requests"
   },
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "Mini Office",
   "description": {
-    "en": "Every open pull request in the offices' GitHub repos, with CI and review status. Filters for yours and the ones asking your review, a box on the office panel and a badge when someone asks you to review. Uses the GitHub CLI (gh).",
-    "pt-BR": "Todos os pull requests abertos nos repositórios GitHub dos escritórios, com o estado do CI e da revisão. Filtros para os seus e os que pedem sua revisão, uma caixa no painel do escritório e um selo quando alguém pede sua revisão. Usa o GitHub CLI (gh).",
-    "es": "Todos los pull requests abiertos en los repositorios GitHub de las oficinas, con el estado del CI y de la revisión. Filtros para los tuyos y los que piden tu revisión, una caja en el panel de la oficina y una insignia cuando alguien pide tu revisión. Usa el GitHub CLI (gh)."
+    "en": "The open pull requests of the current office's GitHub repos, with CI and review status. Shows yours by default, with filters for the ones asking your review and all of them, and a box on the office panel. Uses the GitHub CLI (gh).",
+    "pt-BR": "Os pull requests abertos nos repositórios GitHub do escritório atual, com o estado do CI e da revisão. Mostra os seus por padrão, com filtros para os que pedem sua revisão e todos, e uma caixa no painel do escritório. Usa o GitHub CLI (gh).",
+    "es": "Los pull requests abiertos en los repositorios GitHub de la oficina actual, con el estado del CI y de la revisión. Muestra los tuyos por defecto, con filtros para los que piden tu revisión y todos, y una caja en el panel de la oficina. Usa el GitHub CLI (gh)."
   },
   "main": "main.js",
   "renderer": "renderer.js",

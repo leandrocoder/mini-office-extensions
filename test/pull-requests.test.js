@@ -47,72 +47,80 @@ test('errorKind tells a missing gh and a missing login apart', () => {
   assert.equal(errorKind({ message: 'HTTP 502' }), 'failed');
 });
 
-function fakeOffices() {
+function fakeOffice() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'prs-'));
-  const mk = (...p) => {
-    const dir = path.join(root, ...p);
-    fs.mkdirSync(path.join(dir, '.git'), { recursive: true });
-    return dir;
-  };
-  return { root, app: mk('app'), app2: mk('app-copy'), gitlab: mk('gitlab') };
+  for (const name of ['app', 'app-copy', 'gitlab']) fs.mkdirSync(path.join(root, name, '.git'), { recursive: true });
+  return { root, app: path.join(root, 'app'), copy: path.join(root, 'app-copy'), gitlab: path.join(root, 'gitlab') };
 }
 
-test('collect groups offices that share a repo and skips folders not on GitHub', async () => {
-  const { app, app2, gitlab } = fakeOffices();
+test('collect looks only at the office given, groups folders of the same repo, skips non-GitHub ones', async () => {
+  const { root, copy, gitlab } = fakeOffice();
   const calls = [];
   const gh = async (args, cwd) => {
-    calls.push(args[0] + ' ' + args[1]);
+    calls.push(args.join(' '));
     if (args[0] === 'api') return 'me\n';
     if (args[0] === 'repo') {
       if (cwd === gitlab) throw Object.assign(new Error('none of the git remotes point to GitHub'), { kind: 'failed' });
       return JSON.stringify({ nameWithOwner: 'o/app', url: 'https://github.com/o/app' });
     }
-    assert.deepEqual(args.slice(0, 3), ['pr', 'list', '-R']);
     return JSON.stringify([{ number: 7, title: 'x', url: 'https://github.com/o/app/pull/7', author: { login: 'me' } }]);
   };
   const repoOf = new Map();
-  const res = await collect(
-    [
-      { cwd: app, name: 'A' },
-      { cwd: app2, name: 'B' },
-      { cwd: gitlab, name: 'C' },
-    ],
-    { gh, repoOf },
-  );
+  const res = await collect(root, 'mine', { gh, repoOf });
   assert.equal(res.error, null);
   assert.equal(res.login, 'me');
+  assert.equal(res.cwd, root);
+  assert.equal(res.filter, 'mine');
   assert.equal(res.repos.length, 1);
-  assert.deepEqual(res.repos[0].offices, [app, app2]);
+  assert.equal(res.repos[0].dirs.length, 2);
   assert.equal(res.repos[0].prs[0].number, 7);
-  assert.equal(calls.filter((c) => c === 'pr list').length, 1);
+  assert.equal(calls.filter((c) => c.startsWith('pr list')).length, 1);
   assert.equal(repoOf.get(gitlab), null);
+  assert.ok(repoOf.has(copy));
 
-  // The folder -> repo answers are kept: the next look only lists PRs.
+  // Login and folder -> repo are kept: the next look only lists PRs.
   calls.length = 0;
-  await collect([{ cwd: app, name: 'A' }], { gh, repoOf });
-  assert.deepEqual(calls, ['api user', 'pr list']);
+  await collect(root, 'mine', { gh, repoOf, login: 'me' });
+  assert.equal(calls.length, 1);
+  assert.ok(calls[0].startsWith('pr list'));
+});
+
+test('each filter is a search on GitHub: mine brings only yours', async () => {
+  const { app } = fakeOffice();
+  const seen = {};
+  for (const filter of ['mine', 'review', 'all', 'bogus']) {
+    const gh = async (args) => {
+      if (args[0] === 'repo') return JSON.stringify({ nameWithOwner: 'o/a', url: '' });
+      seen[filter] = args;
+      return '[]';
+    };
+    await collect(app, filter, { gh, login: 'me' });
+  }
+  assert.ok(seen.mine.join(' ').includes('--author @me'));
+  assert.ok(seen.review.join(' ').includes('--search review-requested:@me'));
+  assert.ok(!seen.all.includes('--author') && !seen.all.includes('--search'));
+  assert.ok(seen.bogus.join(' ').includes('--author @me')); // unknown filter falls back to mine
 });
 
 test('collect without gh or without login says so', async () => {
-  const { app } = fakeOffices();
+  const { app } = fakeOffice();
   const noGh = async () => {
     throw Object.assign(new Error('ENOENT'), { kind: 'noGh' });
   };
-  assert.equal((await collect([{ cwd: app }], { gh: noGh })).error, 'noGh');
+  assert.equal((await collect(app, 'mine', { gh: noGh })).error, 'noGh');
   const noAuth = async () => {
     throw Object.assign(new Error('auth'), { kind: 'noAuth' });
   };
-  assert.equal((await collect([{ cwd: app }], { gh: noAuth })).error, 'noAuth');
+  assert.equal((await collect(app, 'mine', { gh: noAuth })).error, 'noAuth');
 });
 
 test('a repo whose PRs fail to load keeps its error, the others still come', async () => {
-  const { app, gitlab } = fakeOffices();
+  const { root, app } = fakeOffice();
   const gh = async (args, cwd) => {
-    if (args[0] === 'api') return 'me';
     if (args[0] === 'repo') return JSON.stringify({ nameWithOwner: cwd === app ? 'o/a' : 'o/b', url: '' });
     if (args[3] === 'o/b') throw Object.assign(new Error('502'), { kind: 'failed' });
     return '[]';
   };
-  const res = await collect([{ cwd: app }, { cwd: gitlab }], { gh });
+  const res = await collect(root, 'all', { gh, login: 'me' });
   assert.deepEqual(res.repos.map((r) => [r.repo, r.error]), [['o/a', null], ['o/b', 'failed']]);
 });

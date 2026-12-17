@@ -1,8 +1,6 @@
 {
   "title": "Pull requests",
-  "palette.open": "Pull requests",
-  "scope.office": "Este escritório",
-  "scope.all": "Todos os escritórios",
+  "palette.open": "Pull requests: {office}",
   "filter.all": "Todos",
   "filter.mine": "Meus",
   "filter.review": "Pedem minha revisão",
@@ -20,17 +18,16 @@
   "checks.pass": "CI passando",
   "checks.none": "Sem CI",
   "empty.repo": "Nenhum PR aberto.",
-  "empty.all": "Nenhum PR aberto nesses repositórios.",
-  "empty.filter": "Nenhum PR com esse filtro.",
-  "empty.noRepo": "Nenhum escritório tem repositório no GitHub: a pasta do escritório (ou uma pasta logo dentro dela) precisa ser um repositório git com remote no GitHub.",
   "empty.noRepoOffice": "{office} não tem repositório no GitHub: a pasta dele (ou uma pasta logo dentro dela) precisa ser um repositório git com remote no GitHub.",
   "error.noGh": "O GitHub CLI (gh) não foi encontrado. Instale pelo cli.github.com e atualize.",
   "error.noAuth": "O GitHub CLI não está logado. Rode `gh auth login` num terminal e atualize.",
   "error.failed": "Não deu para ler os PRs do GitHub. Tente atualizar.",
-  "hub.title": "PRs abertos",
-  "hub.tile": "PRs abertos",
+  "hub.title": "Meus PRs abertos",
+  "hub.tile": "meus PRs abertos",
   "hub.failing": "CI falhando em {n}",
-  "hub.asksYou": "{n} pedem sua revisão",
   "hub.seeAll": "Ver todos",
-  "hub.more": "+{n} outros"
+  "hub.more": "+{n} outros",
+  "empty.noOffice": "Nenhum escritório escolhido. Escolha um na barra de cima.",
+  "empty.mine": "Nenhum PR seu aberto aqui.",
+  "empty.review": "Nenhum PR aqui pede sua revisão."
 }

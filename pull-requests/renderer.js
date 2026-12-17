@@ -1,52 +1,62 @@
-// Pull requests extension, window part: a screen with the open PRs of the offices' repos (the
-// office picked on the top bar, or all of them), filters for all / mine / asking my review, a tile
-// and a box on the office panel, a palette command and a badge with the PRs that ask your review.
+// Pull requests extension, window part: a screen with the open PRs of the repos of the office
+// picked on the top bar, with filters for mine (the default), asking my review and all. Each filter
+// is a search on GitHub, so "mine" only brings yours. A tile and a box with your PRs on the office
+// panel, a palette command and a badge with how many of your PRs fail CI in the current office.
 MiniOffice.extension((ext) => {
   const { el, button } = ext.ui;
   const t = ext.t;
   const HUB_LIMIT = 6;
-  const SCOPE_KEY = 'mo-ext-prs-scope';
   const FILTER_KEY = 'mo-ext-prs-filter';
+  const HUB_FILTER = 'mine';
 
-  let data = null; // last result from main.js (null = still looking)
-  let loading = false;
-  let scope = localStorage.getItem(SCOPE_KEY) === 'all' ? 'all' : 'office';
-  let filter = ['mine', 'review'].includes(localStorage.getItem(FILTER_KEY)) ? localStorage.getItem(FILTER_KEY) : 'all';
+  const results = new Map(); // `${cwd}\n${filter}` -> last result from main.js
+  const loading = new Set(); // keys being looked up
+  let filter = ['review', 'all'].includes(localStorage.getItem(FILTER_KEY)) ? localStorage.getItem(FILTER_KEY) : 'mine';
 
   const hasCurrent = typeof ext.offices.current === 'function';
   const currentOffice = () => (hasCurrent && ext.offices.current()) || ext.agents.active()?.cwd || null;
   const officeName = (cwd) => ext.offices.get(cwd)?.name || ext.ui.tildify(cwd);
-  const login = () => data?.login || '';
-  const isMine = (pr) => !!login() && pr.author === login();
-  const asksMe = (pr) => !!login() && pr.reviewers.includes(login());
+  const keyOf = (cwd, f) => `${cwd}\n${f}`;
+  const resultOf = (cwd, f) => results.get(keyOf(cwd, f)) || null;
+  let login = '';
+  const isMine = (pr) => !!login && pr.author === login;
+  const asksMe = (pr) => !!login && pr.reviewers.includes(login);
+  const prsIn = (result) => (result?.repos || []).flatMap((r) => r.prs.map((pr) => ({ ...pr, repo: r.repo })));
 
-  const reposOf = (cwd) => (data?.repos || []).filter((r) => !cwd || r.offices.includes(cwd));
-  const prsOf = (cwd) => reposOf(cwd).flatMap((r) => r.prs.map((pr) => ({ ...pr, repo: r.repo })));
+  function paintBadge() {
+    const cwd = currentOffice();
+    const failing = cwd ? prsIn(resultOf(cwd, HUB_FILTER)).filter((pr) => pr.checks === 'fail').length : 0;
+    ext.view.setBadge(String(failing || ''));
+  }
 
   function apply(result) {
-    data = result;
-    loading = false;
-    ext.view.setBadge(String(prsOf(null).filter(asksMe).length || ''));
-    ext.hub.refresh();
+    if (!result?.cwd) return;
+    const key = keyOf(result.cwd, result.filter);
+    results.set(key, result);
+    loading.delete(key);
+    if (result.login) login = result.login;
+    paintBadge();
+    if (result.filter === HUB_FILTER) ext.hub.refresh();
     if (ext.view.isOpen()) ext.view.rerender();
   }
 
-  function load(force) {
-    loading = true;
+  // force: look on GitHub now; otherwise main.js answers from its last minute.
+  function load(cwd, f, force = false) {
+    if (!cwd) return;
+    const key = keyOf(cwd, f);
+    if (loading.has(key)) return;
+    loading.add(key);
     if (ext.view.isOpen()) ext.view.rerender();
     ext
-      .invoke(force ? 'forget' : 'list')
+      .invoke('list', cwd, f, force)
       .then(apply)
-      .catch((err) => apply({ at: Date.now(), login: '', error: 'failed', detail: String(err?.message || err), repos: [] }));
+      .catch(() => apply({ cwd, filter: f, at: Date.now(), login: '', error: 'failed', repos: [] }));
   }
 
   ext.on('updated', apply);
 
   function openScreen(cwd) {
-    if (cwd) {
-      scope = 'office';
-      if (hasCurrent && typeof ext.offices.set === 'function') ext.offices.set(cwd);
-    }
+    if (cwd && hasCurrent && typeof ext.offices.set === 'function') ext.offices.set(cwd);
     if (ext.view.isOpen()) ext.view.rerender();
     else ext.view.open();
   }
@@ -106,79 +116,68 @@ MiniOffice.extension((ext) => {
 
   function render(body) {
     const cwd = currentOffice();
-    const office = scope === 'office' && cwd ? cwd : null;
     const wrap = el('div', 'prs');
+    if (!cwd) {
+      wrap.append(el('p', 'hint', t('empty.noOffice')));
+      return body.append(wrap);
+    }
+    const key = keyOf(cwd, filter);
+    const result = resultOf(cwd, filter);
+    if (!result && !loading.has(key)) load(cwd, filter);
+    const busy = loading.has(key);
 
     const bar = el('div', 'prs-bar');
     bar.append(
+      el('h2', 'prs-office', officeName(cwd)),
       segmented(
         [
-          ['office', cwd ? officeName(cwd) : t('scope.office')],
-          ['all', t('scope.all')],
-        ],
-        office ? 'office' : 'all',
-        (key) => {
-          scope = key;
-          localStorage.setItem(SCOPE_KEY, key);
-          ext.view.rerender();
-        },
-      ),
-      segmented(
-        [
-          ['all', t('filter.all')],
           ['mine', t('filter.mine')],
           ['review', t('filter.review')],
+          ['all', t('filter.all')],
         ],
         filter,
-        (key) => {
-          filter = key;
-          localStorage.setItem(FILTER_KEY, key);
+        (f) => {
+          filter = f;
+          localStorage.setItem(FILTER_KEY, f);
           ext.view.rerender();
         },
       ),
     );
     const right = el('div', 'prs-bar-right');
-    if (data?.at) right.append(el('span', 'hint', t('updated', { when: ext.ui.when(new Date(data.at).toISOString()) })));
-    const refresh = button('hub-action', loading ? `⟳ ${t('loading')}` : `⟳ ${t('refresh')}`, () => load(true));
-    refresh.disabled = loading;
+    if (result?.at) right.append(el('span', 'hint', t('updated', { when: ext.ui.when(new Date(result.at).toISOString()) })));
+    const refresh = button('hub-action', busy ? `⟳ ${t('loading')}` : `⟳ ${t('refresh')}`, () => load(cwd, filter, true));
+    refresh.disabled = busy;
     right.append(refresh);
     bar.append(right);
     wrap.append(bar);
 
-    if (!data) {
+    if (!result) {
       wrap.append(el('p', 'hint', t('loading')));
       return body.append(wrap);
     }
-    if (data.error) {
-      wrap.append(el('p', 'prs-error', errorText(data.error)));
+    if (result.error) {
+      wrap.append(el('p', 'prs-error', errorText(result.error)));
+      return body.append(wrap);
+    }
+    if (!result.repos.length) {
+      wrap.append(el('p', 'hint', t('empty.noRepoOffice', { office: officeName(cwd) })));
       return body.append(wrap);
     }
 
-    const repos = reposOf(office);
-    if (!repos.length) {
-      wrap.append(el('p', 'hint', office ? t('empty.noRepoOffice', { office: officeName(office) }) : t('empty.noRepo')));
-      return body.append(wrap);
-    }
-
-    const keep = (pr) => (filter === 'mine' ? isMine(pr) : filter === 'review' ? asksMe(pr) : true);
-    let shown = 0;
-    for (const repo of repos) {
-      const prs = repo.prs.filter(keep);
+    const emptyKey = filter === 'mine' ? 'empty.mine' : filter === 'review' ? 'empty.review' : 'empty.repo';
+    for (const repo of result.repos) {
       const link = repo.url ? button('link', t('repo.open'), () => ext.ui.openExternal(`${repo.url}/pulls`)) : null;
       const box = ext.ui.section(`${repo.repo} · ${repo.prs.length}`, link);
       box.classList.add('prs-repo');
-      if (!office || repo.offices.length > 1) box.append(el('p', 'prs-offices', repo.offices.map(officeName).join(' · ')));
       if (repo.error) box.append(el('p', 'prs-error', errorText(repo.error)));
-      else if (!prs.length) box.append(el('p', 'hint', t(filter === 'all' ? 'empty.repo' : 'empty.filter')));
+      else if (!repo.prs.length) box.append(el('p', 'hint', t(emptyKey)));
       else {
         const ul = el('ul', 'prs-list');
-        ul.append(...prs.map(prRow));
+        ul.append(...repo.prs.map(prRow));
         box.append(ul);
       }
-      shown += prs.length;
       wrap.append(box);
     }
-    if (!shown && repos.length > 1) wrap.prepend(el('p', 'hint prs-none', t(filter === 'all' ? 'empty.all' : 'empty.filter')));
     body.append(wrap);
   }
 
@@ -188,37 +187,47 @@ MiniOffice.extension((ext) => {
   });
 
   if (hasCurrent && typeof ext.offices.onChange === 'function') {
-    ext.offices.onChange(() => {
+    ext.offices.onChange((cwd) => {
+      paintBadge();
+      load(cwd, HUB_FILTER);
       if (ext.view.isOpen()) ext.view.rerender();
     });
   }
 
-  ext.palette.add(() => [{ icon: '🔀', label: t('palette.open'), hint: data && !data.error ? String(prsOf(null).length) : '', run: () => openScreen(null) }]);
+  ext.palette.add(() => {
+    const cwd = currentOffice();
+    if (!cwd) return [];
+    return [{ icon: '🔀', label: t('palette.open', { office: officeName(cwd) }), run: () => openScreen(cwd) }];
+  });
 
-  // ---------- Office panel ----------
+  // ---------- Office panel: your PRs ----------
+
+  const hubResult = (cwd) => {
+    const result = resultOf(cwd, HUB_FILTER);
+    if (!result) load(cwd, HUB_FILTER);
+    return result;
+  };
 
   ext.hub.tile((cwd) => {
-    if (data && (data.error || !reposOf(cwd).length)) return null;
-    const prs = prsOf(cwd);
+    const result = hubResult(cwd);
+    if (result && (result.error || !result.repos.length)) return null;
+    const prs = prsIn(result);
     const failing = prs.filter((pr) => pr.checks === 'fail').length;
-    const ask = prs.filter(asksMe).length;
-    const sub = failing ? t('hub.failing', { n: failing }) : ask ? t('hub.asksYou', { n: ask }) : '';
-    return { icon: '🔀', value: data ? prs.length : '…', label: t('hub.tile'), sub, open: () => openScreen(cwd) };
+    return { icon: '🔀', value: result ? prs.length : '…', label: t('hub.tile'), sub: failing ? t('hub.failing', { n: failing }) : '', open: () => openScreen(cwd) };
   });
 
   ext.hub.section((cwd) => {
-    if (data && (data.error || !reposOf(cwd).length)) return null;
+    const result = hubResult(cwd);
+    if (result && (result.error || !result.repos.length)) return null;
     const box = ext.ui.section(`🔀 ${t('hub.title')}`, button('link', t('hub.seeAll'), () => openScreen(cwd)));
-    if (!data) {
+    if (!result) {
       box.append(el('p', 'hint', t('loading')));
       return box;
     }
-    const several = reposOf(cwd).length > 1;
-    // Asking your review first, then yours, then by last update.
-    const rank = (pr) => (asksMe(pr) ? 0 : isMine(pr) ? 1 : 2);
-    const prs = prsOf(cwd).sort((a, b) => rank(a) - rank(b) || (b.updatedAt > a.updatedAt ? 1 : -1));
+    const several = result.repos.length > 1;
+    const prs = prsIn(result);
     if (!prs.length) {
-      box.append(el('p', 'hint', t('empty.repo')));
+      box.append(el('p', 'hint', t('empty.mine')));
       return box;
     }
     const ul = el('ul', 'hub-cards');
@@ -226,7 +235,7 @@ MiniOffice.extension((ext) => {
       const li = el('li', `prs-hub-row checks-${pr.checks}`);
       const dot = el('span', 'prs-dot');
       dot.title = checksTitle(pr);
-      const side = [several ? pr.repo.split('/')[1] : '', asksMe(pr) ? t('tag.asksYou') : isMine(pr) ? t('tag.yours') : pr.author ? `@${pr.author}` : ''];
+      const side = [several ? pr.repo.split('/')[1] : '', checksTitle(pr)];
       li.append(dot, el('span', 'prs-num', `#${pr.number}`), el('span', 'hub-card-title', pr.title), el('span', 'hub-card-col', side.filter(Boolean).join(' · ')));
       li.title = [pr.title, `${pr.repo} · ${pr.branch}`].join('\n');
       li.addEventListener('click', () => ext.ui.openExternal(pr.url));
@@ -241,5 +250,5 @@ MiniOffice.extension((ext) => {
     return box;
   });
 
-  load(false);
+  load(currentOffice(), HUB_FILTER);
 });
