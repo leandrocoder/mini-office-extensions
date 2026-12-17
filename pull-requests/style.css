@@ -1,0 +1,176 @@
+/* Pull requests extension: the screen and the rows on the office panel. */
+
+.prs {
+  max-width: 980px;
+}
+
+.prs-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.prs-bar-right {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.prs-seg {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.prs-seg-btn {
+  background: transparent;
+  border: 0;
+  color: var(--muted);
+  padding: 5px 11px;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  max-width: 220px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.prs-seg-btn + .prs-seg-btn {
+  border-left: 1px solid var(--border);
+}
+
+.prs-seg-btn:hover {
+  color: var(--text);
+}
+
+.prs-seg-btn.on {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--text);
+}
+
+.prs-repo {
+  margin-bottom: 14px;
+}
+
+.prs-offices {
+  margin: -4px 0 6px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.prs-error {
+  color: var(--danger, #e5484d);
+}
+
+.prs-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.prs-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 7px 8px;
+  border-radius: 7px;
+  cursor: pointer;
+  min-width: 0;
+}
+
+.prs-row:hover,
+.prs-row:focus-visible {
+  background: var(--hover, color-mix(in srgb, var(--text) 6%, transparent));
+  outline: none;
+}
+
+.prs-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.prs-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.prs-title {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.prs-num {
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  flex: none;
+}
+
+.prs-meta {
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.prs-tag {
+  flex: none;
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  color: var(--muted);
+}
+
+.prs-tag.ok {
+  color: var(--ok);
+  border-color: color-mix(in srgb, var(--ok) 45%, transparent);
+}
+
+.prs-tag.bad {
+  color: var(--danger, #e5484d);
+  border-color: color-mix(in srgb, var(--danger, #e5484d) 45%, transparent);
+}
+
+.prs-tag.ask {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 50%, transparent);
+}
+
+.prs-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--muted);
+  opacity: 0.5;
+}
+
+.prs-row .prs-dot {
+  margin-top: 6px;
+}
+
+.checks-pass .prs-dot {
+  background: var(--ok);
+  opacity: 1;
+}
+
+.checks-fail .prs-dot {
+  background: var(--danger, #e5484d);
+  opacity: 1;
+}
+
+.checks-pending .prs-dot {
+  background: var(--yellow, #e8c547);
+  opacity: 1;
+}
