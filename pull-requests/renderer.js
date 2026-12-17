@@ -41,12 +41,15 @@ MiniOffice.extension((ext) => {
   }
 
   // force: look on GitHub now; otherwise main.js answers from its last minute.
+  let painting = false; // inside render
+
   function load(cwd, f, force = false) {
     if (!cwd) return;
     const key = keyOf(cwd, f);
     if (loading.has(key)) return;
     loading.add(key);
-    if (ext.view.isOpen()) ext.view.rerender();
+    // Repaint to show "looking…", but never from inside render (that would paint the screen twice).
+    if (!painting && ext.view.isOpen()) ext.view.rerender();
     ext
       .invoke('list', cwd, f, force)
       .then(apply)
@@ -115,6 +118,16 @@ MiniOffice.extension((ext) => {
   }
 
   function render(body) {
+    painting = true;
+    try {
+      body.replaceChildren();
+      paint(body);
+    } finally {
+      painting = false;
+    }
+  }
+
+  function paint(body) {
     const cwd = currentOffice();
     const wrap = el('div', 'prs');
     if (!cwd) {
