@@ -61,6 +61,9 @@ MiniOffice.extension((ext) => {
     }
   }
 
+  let shownUrl = null; // only used in a browser
+  if (ext.remote) q('#page-browser').hidden = true; // it opens on the computer
+
   const isShown = () => body && ext.view.isOpen();
   const officeName = (cwd) => ext.offices.get(cwd)?.name || cwd;
 
@@ -115,6 +118,7 @@ MiniOffice.extension((ext) => {
     empty.hidden = !!page;
     if (!page) {
       if (frame.hasAttribute('src')) frame.removeAttribute('src');
+      shownUrl = null;
       return loadList();
     }
     const agent = ext.agents.get(pageAgent);
@@ -124,7 +128,11 @@ MiniOffice.extension((ext) => {
     avatar.title = agent?.name || '';
     q('#page-name').textContent = page.name;
     q('#page-name').title = page.file;
-    if (reload || frame.getAttribute('src') !== page.url) frame.src = page.url;
+    // In a browser there is no artifact://: the app shows the page its own way.
+    if (ext.remote) {
+      if (reload || shownUrl !== page.url) ext.remote.showPage(frame, page.url);
+      shownUrl = page.url;
+    } else if (reload || frame.getAttribute('src') !== page.url) frame.src = page.url;
   }
 
   for (const b of root.querySelectorAll('.artifacts-kind')) {
@@ -222,7 +230,7 @@ MiniOffice.extension((ext) => {
     edit.setAttribute('aria-expanded', String(editing === item.key));
     line.append(badge, el('span', 'artifact-name', item.name), owner, when, edit);
 
-    if (!online) {
+    if (!online && !ext.remote) {
       const folder = button('artifact-action', '📁', (ev) => {
         ev.stopPropagation();
         ext.invoke('reveal', item.key);

@@ -1,7 +1,7 @@
 {
   "id": "artifacts",
   "name": "Artifacts",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "author": "Mini Office",
   "description": {
     "en": "The HTML pages of each office in one place: the ones the employees make in their artifacts folder, the ones sent from the phone and the ones published on claude.ai. Local pages open right in the app and reload when the file changes, and the agents open a page for you with the open_page tool. The artifacts are on the phone too.",

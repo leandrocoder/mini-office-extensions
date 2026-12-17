@@ -1,4 +1,4 @@
-// Remote extension, main process part: phone access to the app.
+// Remote extension, main process part: access to the app from a phone or another computer.
 //
 // The phone page lives on GitHub Pages (the loader, in the app's repo) and talks to this computer
 // over WebRTC, paired by a QR code (this computer's id on the signaling server + a token). A
@@ -8,13 +8,17 @@
 // files in ui/), the notifications (push.js) and the texts of the page.
 //
 // The app tells the phones what changed through ctx.remote.serve, and asks for a notification
-// with the 'alert' event. The window part (renderer.js) is the screen with the switch, the QR
-// code and "Generate new code".
+// with the 'alert' event. The window part (renderer.js) is the screen with the switches, the QR
+// code and the approvals.
+//
+// Desktop mode: the same hidden window also takes browsers, each one a whole window of the app
+// (ctx.remote.desktop). desktop.js decides who gets in.
 
 const fs = require('fs');
 const path = require('path');
 const { BrowserWindow, clipboard, ipcMain } = require('electron');
 const { createHub, newToken, newId } = require('./hub');
+const { createDesktopHub } = require('./desktop');
 const { createPush } = require('./push');
 const { createRemoteUi } = require('./ui');
 const { QRCode } = require('./vendor/node-deps');
@@ -55,6 +59,13 @@ module.exports = {
     if (!validCreds(creds)) creds = { token: newToken(), hostId: `mo${newId()}`, signalToken: newId(16) };
     ctx.storage.set('credentials', creds);
     if (ctx.legacy) ctx.legacy.finish();
+
+    // Desktop mode: its own token, switch and list of approved browsers ([{ id, name, hash, at,
+    // lastAt }], see desktop.js). Older apps have no windows for it.
+    const canDesktop = typeof ctx.remote.desktop?.open === 'function';
+    let desktopToken = ctx.storage.get('desktopToken', null);
+    if (typeof desktopToken !== 'string' || desktopToken.length < 20) ctx.storage.set('desktopToken', (desktopToken = newToken()));
+    let desktopEnabled = canDesktop && ctx.storage.get('desktopEnabled', false) === true;
 
     const version = (() => {
       try {
@@ -126,7 +137,28 @@ module.exports = {
       drop: (key) => hostSend('remote-ext:drop', key),
       log: (...args) => ctx.log(...args),
     });
-    hub.setToken(creds.token);
+    hub.setToken(enabled ? creds.token : null);
+
+    const desktop = createDesktopHub({
+      open: (link, browser) => ctx.remote.desktop.open(link, { browser, allow: ['view'] }),
+      send: (key, text, bulk) => hostSend('remote-ext:send', key, text, !!bulk),
+      drop: (key) => hostSend('remote-ext:drop', key),
+      browsers: () => ctx.storage.get('browsers', []),
+      save: (list) => ctx.storage.set('browsers', list),
+      changed: () => sendStatus(),
+      asked: ({ name, code }) => {
+        ctx.send('asked', { name, code });
+        ctx.notify(ctx.t('desktop.askTitle'), ctx.t('desktop.askBody', { name, code }));
+      },
+      log: (...args) => ctx.log(...args),
+    });
+    desktop.setToken(desktopEnabled ? desktopToken : null);
+    const kinds = new Map(); // key -> the hub of that connection
+    const disconnectAll = () => {
+      hub.disconnectAll();
+      desktop.disconnectAll();
+      kinds.clear();
+    };
 
     function openWindow() {
       signal = 'connecting';
@@ -156,22 +188,23 @@ module.exports = {
         // The app closed it (its main window closed): the phones are gone.
         win = null;
         signal = 'off';
-        hub.disconnectAll();
+        disconnectAll();
       });
     }
 
     function closeWindow() {
       const w = win;
       win = null;
-      hub.disconnectAll();
+      disconnectAll();
       signal = 'off';
       if (w && !w.isDestroyed()) w.destroy();
     }
 
     function apply() {
       if (disposed) return;
-      if (enabled && !win) openWindow();
-      else if (!enabled && win) closeWindow();
+      const on = enabled || desktopEnabled;
+      if (on && !win) openWindow();
+      else if (!on && win) closeWindow();
       sendStatus();
     }
 
@@ -183,18 +216,29 @@ module.exports = {
         signal = String(status);
         sendStatus();
       },
-      'remote-ext:open': (e, key, fps) => fromHost(e) && hub.connect(String(key), fps || {}),
+      'remote-ext:open': (e, key, fps, kind) => {
+        if (!fromHost(e)) return;
+        const to = kind === 'desktop' ? desktop : hub;
+        kinds.set(String(key), to);
+        to.connect(String(key), fps || {});
+      },
+      'remote-ext:pressure': (e, key, high) => fromHost(e) && desktop.pressure(String(key), !!high),
       'remote-ext:message': (e, key, text) => {
         if (!fromHost(e)) return;
-        const had = hub.clients();
-        hub.message(String(key), text);
-        if (hub.clients() !== had) sendStatus(); // a phone came in
+        const to = kinds.get(String(key));
+        if (!to) return;
+        const had = to.clients();
+        to.message(String(key), text);
+        if (to.clients() !== had) sendStatus(); // someone came in
       },
       'remote-ext:close': (e, key) => {
         if (!fromHost(e)) return;
-        const had = hub.clients();
-        hub.disconnect(String(key));
-        if (hub.clients() !== had) sendStatus();
+        const to = kinds.get(String(key));
+        kinds.delete(String(key));
+        if (!to) return;
+        const had = to.clients();
+        to.disconnect(String(key));
+        if (to.clients() !== had) sendStatus();
       },
     };
     for (const [channel, fn] of Object.entries(listeners)) ipcMain.on(channel, fn);
@@ -203,29 +247,70 @@ module.exports = {
 
     const pageUrl = () => `${PAGE_URL}#h=${creds.hostId}&k=${creds.token}`;
 
-    async function status() {
-      const on = enabled && !!win;
+    const desktopPage = () => new URL('../desktop/', PAGE_URL).href;
+    const desktopUrl = () => `${desktopPage()}#h=${creds.hostId}&k=${desktopToken}`;
+
+    // What a window in a browser may know: no access codes.
+    function view() {
+      const on = !!win;
       return {
         enabled,
         signal: on ? signal : 'off',
         clients: hub.clients(),
         page: PAGE_URL,
-        qr: on ? await QRCode.toDataURL(pageUrl(), { margin: 1, width: 240 }) : null,
+        desktop: { available: canDesktop, enabled: desktopEnabled, clients: desktop.clients(), page: desktopPage(), browsers: desktop.list() },
       };
     }
 
+    async function status() {
+      const s = view();
+      s.qr = enabled && win ? await QRCode.toDataURL(pageUrl(), { margin: 1, width: 240 }) : null;
+      s.desktop.pending = desktop.pending();
+      return s;
+    }
+
+    // The screens ask for the status again: the event reaches the phones and the browsers too.
     let statusTimer = null;
     function sendStatus() {
       clearTimeout(statusTimer);
-      statusTimer = setTimeout(async () => {
-        if (!disposed) ctx.send('status', await status());
-      }, 50);
+      statusTimer = setTimeout(() => !disposed && ctx.send('changed'), 50);
     }
 
+    ctx.handle('view', () => view());
     ctx.handle('status', () => status());
+    ctx.handle('setDesktop', (on) => {
+      desktopEnabled = canDesktop && !!on;
+      ctx.storage.set('desktopEnabled', desktopEnabled);
+      desktop.setToken(desktopEnabled ? desktopToken : null);
+      apply();
+      return status();
+    });
+    ctx.handle('copyDesktopLink', () => {
+      if (!desktopEnabled || !win) return { error: 'off' };
+      clipboard.writeText(desktopUrl());
+      return { ok: true };
+    });
+    ctx.handle('answerBrowser', (id, allow) => {
+      desktop.answer(String(id), allow === true);
+      return status();
+    });
+    ctx.handle('revokeBrowser', (id) => {
+      desktop.revoke(String(id));
+      return status();
+    });
+    // A new link: every browser is dropped and has to be approved again.
+    ctx.handle('rotateDesktop', () => {
+      desktopToken = newToken();
+      ctx.storage.set('desktopToken', desktopToken);
+      desktop.forgetAll();
+      desktop.setToken(desktopEnabled ? desktopToken : null);
+      sendStatus();
+      return status();
+    });
     ctx.handle('setEnabled', (on) => {
       enabled = !!on;
       ctx.storage.set('enabled', enabled);
+      hub.setToken(enabled ? creds.token : null);
       apply();
       return status();
     });
@@ -241,7 +326,7 @@ module.exports = {
       creds = { ...creds, token: newToken() };
       ctx.storage.set('credentials', creds);
       push().clear();
-      hub.setToken(creds.token);
+      hub.setToken(enabled ? creds.token : null);
       sendStatus();
       return status();
     });

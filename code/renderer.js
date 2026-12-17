@@ -847,7 +847,7 @@
       const tab = activeTab();
       q('.cd-back').disabled = !back.length;
       q('.cd-fwd').disabled = !ahead.length;
-      q('.cd-reveal').hidden = !tab || tab.kind === 'error';
+      q('.cd-reveal').hidden = !!ext.remote || !tab || tab.kind === 'error'; // in a browser it would open on the computer
       const text = tab?.kind === 'text';
       q('.cd-save').hidden = !text;
       q('.cd-save').disabled = !tab?.dirty;
@@ -1016,10 +1016,11 @@
       page.className = 'cd-page cd-message';
       page.textContent = '';
       if (tab.kind === 'binary') {
-        page.append(el('p', 'hint', t('binary')), button('', t('openDefault'), () => ext.invoke('openPath', cwd, tab.rel)));
+        page.append(el('p', 'hint', t('binary')));
+        if (!ext.remote) page.append(button('', t('openDefault'), () => ext.invoke('openPath', cwd, tab.rel)));
       } else {
         page.append(el('p', 'hint', t(tab.error === 'tooBig' ? 'tooBig' : 'notFound', { file: tab.rel })));
-        if (tab.error === 'tooBig') page.append(button('', t('openDefault'), () => ext.invoke('openPath', cwd, tab.rel)));
+        if (tab.error === 'tooBig' && !ext.remote) page.append(button('', t('openDefault'), () => ext.invoke('openPath', cwd, tab.rel)));
       }
     }
 

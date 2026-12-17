@@ -2,7 +2,8 @@
 
 Control your agents from your phone: see what they are doing, approve or deny requests, answer
 questions and send new tasks, by text or by voice, with push notifications. The other extensions'
-phone screens (Tasks, Notes, Artifacts, Workflows, Code...) come along.
+phone screens (Tasks, Notes, Artifacts, Workflows, Code...) come along. Or open the whole Mini Office,
+terminals included, in a browser on another computer.
 
 ## Using it
 
@@ -18,6 +19,16 @@ away, lose their notifications and need to scan the new QR code.
 
 What the phone page does (agents, menus, hiring, the extensions' screens) is described in the app's
 README, section Mobile.
+
+## On another computer
+
+Turn on **Allow access from a browser**, press **Copy link** and open the link in the other computer. The
+new browser shows a code and waits: approve it here if the code is the same. From then on it opens
+straight away, in any number of tabs. The list of approved browsers shows who is connected, and **Remove**
+disconnects one at once. **New link and disconnect everyone** cancels the link and all the approvals.
+
+An approved browser can do everything you do on this computer's Mini Office, including running commands
+in a terminal. What works differently there is in the app's README, section Desktop mode in a browser.
 
 ## How it connects
 
@@ -45,6 +56,10 @@ Security:
   and the computer replies with its own HMAC. Without the token you cant get in, and the phone only
   sends requests after checking the computer's proof. If the signaling swapped the SDPs to sit in
   the middle, the fingerprints seen on each side would be different and the proofs wouldnt match.
+- The desktop mode has its own token, which doesnt work on the phone page (nor the phones' here), and is off
+  until you turn it on. The token only lets a browser ask: each one also has a random key of its own,
+  sent after both sides proved they know the token, and only its SHA-256 is kept here (`desktop.js`).
+  Approving and removing browsers cant be done from a browser.
 - The token and the id are kept in the extension's storage (`storage.json` in its data folder).
 - It depends on the free PeerJS servers for both ends to find each other (and on the relay when the
   network blocks a direct connection). If they go down, the phone doesnt connect until they are
@@ -58,7 +73,8 @@ paired keep working, and the app drops its copy.
 
 In the app's repo: `npm run build:site`, serve the `site/` folder on `http://localhost` (the
 microphone and WebCrypto need HTTPS or localhost) and open the app with
-`MINI_OFFICE_REMOTE_URL=http://localhost:<port>/app/ npm start`. The QR code then points there.
+`MINI_OFFICE_REMOTE_URL=http://localhost:<port>/app/ npm start`. The QR code and the
+desktop link then point there.
 
 ## Files
 
@@ -66,6 +82,7 @@ microphone and WebCrypto need HTTPS or localhost) and open the app with
 main.js           the connection: credentials, hidden window, hub, push, QR code, the screen's calls
 renderer.js       the screen (switch, state, QR code, Generate new code)
 hub.js            phone authentication and requests
+desktop.js        desktop mode: which browsers get in, and their windows coming back
 push.js           Web Push subscriptions and sending
 ui.js             serves the phone page's UI (ui/)
 ui/               the phone page's UI (app.js, index.html, styles.css)

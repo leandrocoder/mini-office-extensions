@@ -1,7 +1,7 @@
 /* global MoRtc */
 // The Remote extension's hidden window: it stays registered on the signaling server with this
-// computer's id, takes the phones' WebRTC connections and passes the data channel's texts to the
-// extension's main.js, which authenticates and answers (hub.js).
+// computer's id, takes the WebRTC connections of the phones and of the browsers (desktop mode) and passes the data channel's texts to the
+// extension's main.js, which authenticates and answers (hub.js, desktop.js).
 'use strict';
 
 const bridge = window.remoteHost;
@@ -61,14 +61,16 @@ async function onSignal(s, m) {
     };
     pc.ondatachannel = (e) => {
       const ch = e.channel;
-      if (ch.label !== MoRtc.CHANNEL || peer.framer) return ch.close();
-      peer.framer = MoRtc.framer(ch, (text) => bridge.message(key, text));
+      const desktop = ch.label === MoRtc.DESKTOP_CHANNEL;
+      if ((ch.label !== MoRtc.CHANNEL && !desktop) || peer.framer) return ch.close();
+      const onText = (text) => bridge.message(key, text);
+      peer.framer = desktop ? MoRtc.lanes(ch, onText, { onPressure: (high) => bridge.pressure(key, high) }) : MoRtc.framer(ch, onText);
       ch.onopen = () => {
         peer.opened = true;
         bridge.open(key, {
           phoneFp: MoRtc.fingerprint(pc.remoteDescription?.sdp),
           macFp: MoRtc.fingerprint(pc.localDescription?.sdp),
-        });
+        }, desktop ? 'desktop' : 'phone');
       };
       ch.onclose = () => drop(key);
     };
@@ -93,6 +95,6 @@ async function onSignal(s, m) {
 }
 
 bridge.onConfig(apply);
-bridge.onSend((key, text) => peers.get(key)?.framer?.send(text));
+bridge.onSend((key, text, bulk) => peers.get(key)?.framer?.send(text, bulk));
 bridge.onDrop((key) => drop(key, false));
 bridge.ready();

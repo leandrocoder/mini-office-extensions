@@ -61,3 +61,83 @@
 .rm-rotate {
   margin-top: 14px;
 }
+
+.rm-section + .rm-section {
+  margin-top: 28px;
+  padding-top: 20px;
+  border-top: 1px solid var(--border);
+}
+
+.rm-section h3 {
+  margin: 0 0 8px;
+  font-size: 15px;
+}
+
+.rm-section h4 {
+  margin: 18px 0 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.rm-section > .rm-copy {
+  margin-top: 12px;
+}
+
+.rm-ask {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  margin-bottom: 14px;
+  padding: 14px;
+  border: 1px solid var(--accent);
+  border-radius: 10px;
+}
+
+.rm-code {
+  font: 600 28px Menlo, Consolas, monospace;
+  letter-spacing: 0.15em;
+}
+
+.rm-ask-buttons {
+  display: flex;
+  gap: 8px;
+}
+
+.rm-ask-buttons .primary,
+.rm-section > .rm-copy.primary {
+  padding: 5px 12px;
+  color: var(--on-accent, #1a1b1e);
+  background: var(--accent);
+  border: 1px solid var(--accent);
+  border-radius: 5px;
+  font-weight: 600;
+}
+
+.rm-browser {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.rm-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--off, var(--muted));
+}
+
+.rm-dot.on {
+  background: var(--ok);
+}
+
+.rm-name {
+  flex: 1;
+}
+
+.rm-when {
+  font-size: 12px;
+  color: var(--muted);
+}

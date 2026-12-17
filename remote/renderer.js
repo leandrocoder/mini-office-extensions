@@ -1,6 +1,8 @@
-// Remote extension, window part: its own screen (icon on the left bar) to turn the phone access on
-// and off, with the QR code that pairs a phone, the state of the connection and "Generate new
-// code". The badge on the icon counts the phones connected now. The rest is in main.js.
+// Remote extension, window part: its own screen (icon on the left bar). One half turns the phone
+// access on and off, with the QR code that pairs a phone and "Generate new code"; the other is the
+// desktop mode: the link for a browser, the new ones waiting for an approval and the approved
+// ones. The badge on the icon counts who is connected now ("!": someone waits). The rest is in
+// main.js.
 
 // The scripts of every extension share the page's global scope: keep this one's names inside.
 (() => {
@@ -11,14 +13,24 @@
     let body = null;
 
     function badge() {
-      ext.view.setBadge(status?.clients ? String(status.clients) : '');
+      const pending = status?.desktop?.pending?.length;
+      const count = (status?.clients || 0) + (status?.desktop?.clients || 0);
+      ext.view.setBadge(pending ? '!' : count ? String(count) : '');
     }
 
-    function stateLine(s) {
+    const toast = (opts) => typeof ext.ui.toast === 'function' && ext.ui.toast(opts);
+
+    // Calls main.js and shows the status it returns.
+    async function act(...args) {
+      status = await ext.invoke(...args);
+      paint();
+    }
+
+    function stateLine(s, texts = 'remote') {
       const line = el('div', 'rm-state');
       if (s.signal === 'online') {
         line.classList.add('on');
-        line.textContent = s.clients ? t('remote.onWithClients', { count: s.clients }) : t('remote.on');
+        line.textContent = s.clients ? t(`${texts}.onWithClients`, { count: s.clients }) : t(`${texts}.on`);
       } else if (s.signal === 'offline' || s.signal === 'idTaken') {
         line.classList.add('error');
         line.textContent = t(`remote.signal.${s.signal}`);
@@ -26,48 +38,94 @@
       return line;
     }
 
+    function toggle(text, on, channel, disabled) {
+      const line = el('label', 'check rm-toggle');
+      const box = el('input');
+      box.type = 'checkbox';
+      box.checked = !!on;
+      box.disabled = !!disabled;
+      box.onchange = () => {
+        box.disabled = true;
+        act(channel, box.checked);
+      };
+      line.append(box, el('span', '', text));
+      return line;
+    }
+
+    function phoneSection() {
+      const page = el('section', 'rm-section');
+      page.append(el('h3', '', t('desktop.phone')), el('p', 'rm-intro', t('remote.intro')), toggle(t('remote.enable'), status.enabled, 'setEnabled'));
+      if (status.enabled) page.append(stateLine(status));
+      if (status.qr) {
+        const link = el('div', 'rm-link');
+        const img = el('img');
+        img.src = status.qr;
+        img.alt = t('remote.qrAlt');
+        const copy = button('rm-copy', t('remote.copyLink'), async () => {
+          const ok = (await ext.invoke('copyLink'))?.ok;
+          toast({ text: t(ok ? 'remote.linkCopied' : 'remote.copyFailed'), tone: ok ? undefined : 'error' });
+        });
+        copy.title = t('remote.copyHint');
+        link.append(img, el('span', 'rm-addr', status.page.replace(/^https?:\/\//, '')), copy);
+        page.append(link);
+      }
+      page.append(el('p', 'hint', t('remote.howHint')), el('p', 'hint', t('remote.securityHint')));
+      const rotate = button('rm-rotate', t('remote.rotate'), async () => (await ext.ui.confirm(t('remote.rotateConfirm'))) && act('rotate'));
+      rotate.disabled = !status.enabled;
+      page.append(rotate);
+      return page;
+    }
+
+    // ---------- The whole window in a browser ----------
+
+    function asking(b) {
+      const card = el('div', 'rm-ask');
+      card.setAttribute('role', 'alert');
+      const line = el('div', 'rm-ask-buttons');
+      line.append(button('primary', t('desktop.allow'), () => act('answerBrowser', b.id, true)), button('', t('desktop.deny'), () => act('answerBrowser', b.id, false)));
+      card.append(el('strong', '', t('desktop.asking', { name: b.name })), el('span', '', t('desktop.code')), el('span', 'rm-code', b.code), line);
+      return card;
+    }
+
+    function browserRow(b) {
+      const row = el('div', 'rm-browser');
+      const when = b.online ? t('desktop.online') : t('desktop.lastAt', { when: ext.ui.when(new Date(b.lastAt).toISOString()) });
+      row.append(el('span', `rm-dot${b.online ? ' on' : ''}`), el('span', 'rm-name', b.name), el('span', 'rm-when', when));
+      row.append(button('', t('desktop.revoke'), async () => (await ext.ui.confirm(t('desktop.revokeConfirm', { name: b.name }))) && act('revokeBrowser', b.id)));
+      return row;
+    }
+
+    function desktopSection() {
+      const d = status.desktop;
+      const page = el('section', 'rm-section');
+      page.append(el('h3', '', t('desktop.title')), el('p', 'rm-intro', t('desktop.intro')));
+      if (!d.available) {
+        page.append(el('p', 'hint', t('desktop.oldApp')));
+        return page;
+      }
+      page.append(...d.pending.map(asking), toggle(t('desktop.enable'), d.enabled, 'setDesktop'));
+      if (d.enabled) {
+        page.append(stateLine({ ...status, enabled: true, clients: d.clients }, 'desktop'));
+        const copy = button('primary rm-copy', t('desktop.copy'), async () => {
+          const ok = (await ext.invoke('copyDesktopLink'))?.ok;
+          toast({ text: t(ok ? 'desktop.copied' : 'remote.copyFailed'), tone: ok ? undefined : 'error' });
+        });
+        page.append(copy);
+      }
+      page.append(el('p', 'hint', t('desktop.how')), el('p', 'hint', t('desktop.security')));
+      if (d.browsers.length) page.append(el('h4', '', t('desktop.browsers')), ...d.browsers.map(browserRow));
+      const rotate = button('rm-rotate', t('desktop.rotate'), async () => (await ext.ui.confirm(t('desktop.rotateConfirm'))) && act('rotateDesktop'));
+      rotate.disabled = !d.enabled && !d.browsers.length;
+      page.append(rotate);
+      return page;
+    }
+
     function render(b) {
       body = b;
       b.textContent = '';
       const page = el('div', 'rm-page');
-      page.append(el('p', 'rm-intro', t('remote.intro')));
-      const toggle = el('label', 'check rm-toggle');
-      const box = el('input');
-      box.type = 'checkbox';
-      box.checked = !!status?.enabled;
-      box.disabled = !status;
-      box.onchange = async () => {
-        box.disabled = true;
-        status = await ext.invoke('setEnabled', box.checked);
-        paint();
-      };
-      toggle.append(box, el('span', '', t('remote.enable')));
-      page.append(toggle);
-      if (status) {
-        page.append(stateLine(status));
-        if (status.qr) {
-          const link = el('div', 'rm-link');
-          const img = el('img');
-          img.src = status.qr;
-          img.alt = t('remote.qrAlt');
-          const copy = button('rm-copy', t('remote.copyLink'), async () => {
-            const res = await ext.invoke('copyLink');
-            const ok = res?.ok;
-            if (typeof ext.ui.toast === 'function') ext.ui.toast({ text: t(ok ? 'remote.linkCopied' : 'remote.copyFailed'), tone: ok ? undefined : 'error' });
-          });
-          copy.title = t('remote.copyHint');
-          link.append(img, el('span', 'rm-addr', status.page.replace(/^https?:\/\//, '')), copy);
-          page.append(link);
-        }
-      }
-      page.append(el('p', 'hint', t('remote.howHint')), el('p', 'hint', t('remote.securityHint')));
-      const rotate = button('rm-rotate', t('remote.rotate'), async () => {
-        if (!(await ext.ui.confirm(t('remote.rotateConfirm')))) return;
-        status = await ext.invoke('rotate');
-        paint();
-      });
-      rotate.disabled = !status?.enabled;
-      page.append(rotate);
+      if (ext.remote) page.append(el('p', 'rm-intro', t('desktop.inBrowser')));
+      else if (status) page.append(phoneSection(), desktopSection());
       b.append(page);
     }
 
@@ -82,13 +140,17 @@
       leave: () => (body = null),
     });
 
-    ext.on('status', (s) => {
-      status = s;
+    // A window in a browser gets only what it may know (main.js, view).
+    async function refresh() {
+      status = await ext.invoke(ext.remote ? 'view' : 'status');
       paint();
-    });
-    ext.invoke('status').then((s) => {
-      status = s;
-      paint();
+    }
+    ext.on('changed', refresh);
+    refresh();
+
+    ext.on('asked', ({ name, code }) => {
+      if (ext.remote || ext.view.isOpen()) return;
+      toast({ text: t('desktop.asking', { name }), detail: `${t('desktop.code')} ${code}`, duration: 0, actions: [{ label: t('desktop.review'), run: () => ext.view.open() }] });
     });
 
     ext.palette.add(() => [{ icon: '📱', label: t('palette'), run: () => ext.view.open() }]);

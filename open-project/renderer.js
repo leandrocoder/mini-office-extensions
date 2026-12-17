@@ -1,6 +1,7 @@
 // Open project extension, window part: two buttons (on the top bar, see "bar" in extension.json)
 // and two palette commands that open the current office's folder in VS Code or in the file manager.
 MiniOffice.extension((ext) => {
+  if (ext.remote) return; // a window in a browser: these apps would open on the computer
   const platform = document.documentElement.classList;
   const filesApp = platform.contains('platform-darwin') ? 'Finder' : platform.contains('platform-win32') ? 'Explorer' : ext.t('files');
 
