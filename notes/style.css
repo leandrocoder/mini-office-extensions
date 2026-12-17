@@ -440,7 +440,8 @@
   color: #f0f1f4;
 }
 
-.nt-md a {
+.nt-md a,
+.nt-md .nt-email {
   color: #7fb4ff;
   text-decoration: none;
 }

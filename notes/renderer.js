@@ -310,6 +310,26 @@ MiniOffice.extension((ext) => {
     b.title = editing ? t('viewTitle') : t('editTitle');
   }
 
+  // E-mail addresses get the color of the links (only the color: the app opens just web links).
+  const EMAIL = /[\p{L}\p{N}._%+-]+@(?:[\p{L}\p{N}-]+\.)+\p{L}{2,}/gu;
+  function colorEmails(view) {
+    const walker = document.createTreeWalker(view, NodeFilter.SHOW_TEXT);
+    const found = [];
+    while (walker.nextNode()) {
+      const node = walker.currentNode;
+      if (node.data.includes('@') && !node.parentElement.closest('a, code, pre')) found.push(node);
+    }
+    for (const node of found) {
+      const parts = [];
+      let last = 0;
+      for (const m of node.data.matchAll(EMAIL)) {
+        parts.push(node.data.slice(last, m.index), el('span', 'nt-email', m[0]));
+        last = m.index + m[0].length;
+      }
+      if (last) node.replaceWith(...parts, node.data.slice(last));
+    }
+  }
+
   function renderView({ keepScroll = false } = {}) {
     const view = q('#notes-view');
     const top = view.scrollTop;
@@ -317,6 +337,7 @@ MiniOffice.extension((ext) => {
     // Older apps have no toggleTask: their checkboxes stay disabled.
     const opts = ext.ui.toggleTask ? { tasks: true } : undefined;
     view.innerHTML = note ? ext.ui.markdown(textOf(note), opts) : '';
+    colorEmails(view);
     view.scrollTop = keepScroll ? top : 0;
   }
 
