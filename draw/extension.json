@@ -1,7 +1,7 @@
 {
   "id": "draw",
   "name": "Draw",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "author": "Mini Office",
   "description": {
     "en": "Excalidraw inside Mini Office: a whiteboard with a hand-drawn look, and as many drawings as you want per office, in a list with a picture of each one. Everything saves by itself on this computer and works without internet.",

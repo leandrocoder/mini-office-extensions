@@ -42,7 +42,7 @@
   border: 0;
   border-radius: 7px;
   background: var(--accent);
-  color: #fff;
+  color: var(--on-badge, #fff);
   font-weight: 600;
 }
 

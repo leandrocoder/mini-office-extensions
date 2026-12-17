@@ -40,7 +40,7 @@
 .place-1 .hub-spot-avatar {
   width: 72px;
   height: 72px;
-  filter: drop-shadow(0 0 10px rgba(232, 197, 71, 0.45));
+  filter: drop-shadow(0 0 10px color-mix(in srgb, var(--yellow, #e8c547) 45%, transparent));
 }
 
 .hub-spot-name {
@@ -135,7 +135,7 @@
   width: 36px;
   height: 36px;
   border-radius: 7px;
-  background: #23252b;
+  background: var(--raised, #23252b);
   image-rendering: pixelated;
 }
 

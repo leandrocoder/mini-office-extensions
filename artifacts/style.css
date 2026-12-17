@@ -56,7 +56,7 @@
   width: 22px;
   height: 22px;
   border-radius: 5px;
-  background: #23252b;
+  background: var(--raised, #23252b);
   image-rendering: pixelated;
 }
 
@@ -170,13 +170,13 @@
 }
 
 .artifact-kind.online {
-  background: rgba(217, 119, 87, 0.18);
-  color: #e0906f;
+  background: color-mix(in srgb, var(--accent, #d97757) 18%, transparent);
+  color: var(--accent, #e0906f);
 }
 
 .artifact-kind.local {
-  background: rgba(120, 160, 220, 0.16);
-  color: #8fb0e0;
+  background: color-mix(in srgb, var(--blue, #79a8d9) 16%, transparent);
+  color: var(--blue, #8fb0e0);
 }
 
 .artifact-owner {
@@ -200,7 +200,7 @@
   height: 20px;
   flex-shrink: 0;
   border-radius: 5px;
-  background: #23252b;
+  background: var(--raised, #23252b);
   image-rendering: pixelated;
 }
 

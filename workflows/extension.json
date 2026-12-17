@@ -1,7 +1,7 @@
 {
   "id": "workflows",
   "name": "Workflows",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "author": "Mini Office",
   "description": {
     "en": "Save terminal commands and requests to agents as steps and run them with one button or on a schedule. Opens from its icon on the left bar, and from the agent page.",

@@ -562,10 +562,22 @@ MiniOffice.extension((ext) => {
     else ext.view.rerender();
   }
 
+  // The editor starts dark or light like the app (older apps have no themes: dark) and changes with
+  // it. Its own menu can pick the other one, until the app's theme changes again.
+  const appTheme = () => (ext.theme?.get().dark === false ? 'light' : 'dark');
+  ext.theme?.onChange(() => {
+    if (theme === appTheme()) return;
+    theme = appTheme();
+    root.classList.toggle('dr-light', theme === 'light');
+    ext.invoke('setTheme', null);
+    open?.api?.updateScene({ appState: { theme } });
+  });
+
   let loaded = null;
   async function load() {
     const state = await ext.invoke('state');
     ({ drawings, last, theme, prefs, listHidden, library } = state);
+    theme ||= appTheme();
     root.classList.toggle('dr-light', theme === 'light');
     keepOffices(Object.keys(drawings));
   }

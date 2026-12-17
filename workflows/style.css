@@ -24,7 +24,7 @@
 
 .wf-card[data-state='failed'],
 .wf-card[data-state='cancelled'] {
-  border-left-color: #e06c75;
+  border-left-color: var(--danger, #e06c75);
 }
 
 .wf-head {
@@ -67,8 +67,8 @@
 
 .wf-badge.failed,
 .wf-badge.cancelled {
-  color: #e06c75;
-  border-color: #e06c75;
+  color: var(--danger, #e06c75);
+  border-color: var(--danger, #e06c75);
 }
 
 .wf-actions {
@@ -79,8 +79,8 @@
 
 .hub-action.wf-run {
   border-color: var(--accent);
-  color: #fff;
-  background: rgba(217, 119, 87, 0.18);
+  color: var(--strong, #fff);
+  background: color-mix(in srgb, var(--accent, #d97757) 18%, transparent);
 }
 
 .wf-steps {
@@ -130,7 +130,7 @@
 
 .wf-step.failed .wf-step-row,
 .wf-step.cancelled .wf-step-row {
-  color: #e06c75;
+  color: var(--danger, #e06c75);
 }
 
 .wf-step.skipped .wf-step-row {
@@ -283,7 +283,7 @@
   border-radius: 5px;
   object-fit: contain;
   image-rendering: pixelated;
-  background: #23252b;
+  background: var(--raised, #23252b);
 }
 
 .wf-avatars .wf-avatar + .wf-avatar {
@@ -358,7 +358,7 @@
 }
 
 .wf-result.failed {
-  border-left-color: #e06c75;
+  border-left-color: var(--danger, #e06c75);
 }
 
 .wf-result-text {
@@ -370,7 +370,7 @@
 }
 
 .wf-result.failed .wf-result-text {
-  color: #e06c75;
+  color: var(--danger, #e06c75);
 }
 
 .wf-result-detail {
@@ -436,7 +436,7 @@
 .wf-day.on {
   background: var(--accent);
   border-color: var(--accent);
-  color: #fff;
+  color: var(--on-badge, #fff);
 }
 
 .wf-sched-warn {

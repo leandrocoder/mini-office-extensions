@@ -80,7 +80,7 @@
   padding: 0 4px;
   border-radius: 8px;
   background: var(--accent);
-  color: #fff;
+  color: var(--on-badge, #fff);
   font-size: 10px;
   font-weight: 600;
   line-height: 16px;
@@ -103,7 +103,7 @@
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--sidebar-bg);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 8px 24px rgb(0 0 0 / calc(0.4 * var(--shade, 1)));
 }
 
 .filter-panel[hidden] {
@@ -136,7 +136,7 @@
   height: 24px;
   flex-shrink: 0;
   border-radius: 50%;
-  background: #23252b;
+  background: var(--raised, #23252b);
   image-rendering: pixelated;
 }
 
@@ -198,7 +198,7 @@
   height: 24px;
   flex-shrink: 0;
   border-radius: 5px;
-  background: #23252b;
+  background: var(--raised, #23252b);
   image-rendering: pixelated;
 }
 
@@ -251,7 +251,7 @@
 }
 
 .card:hover {
-  border-color: #3d414b;
+  border-color: var(--border-strong, #3d414b);
 }
 
 .card:has(.card-edit) {
@@ -342,7 +342,7 @@
   height: 34px;
   border: 1px dashed var(--accent);
   border-radius: 7px;
-  background: rgba(217, 119, 87, 0.1);
+  background: color-mix(in srgb, var(--accent, #d97757) 10%, transparent);
 }
 
 #board-add {
@@ -427,7 +427,7 @@
   height: 24px;
   flex-shrink: 0;
   border-radius: 5px;
-  background: #23252b;
+  background: var(--raised, #23252b);
   image-rendering: pixelated;
 }
 
@@ -455,7 +455,7 @@
 }
 
 .lane-count.stage-in_progress {
-  color: #79a8d9;
+  color: var(--blue, #79a8d9);
 }
 
 .lane-count.stage-review {
@@ -476,7 +476,7 @@
   flex-direction: column;
   border: 1px dashed transparent;
   border-radius: 7px;
-  background: rgba(255, 255, 255, 0.025);
+  background: color-mix(in srgb, var(--text, #d8dae0) 2.5%, transparent);
 }
 
 .lane-cell.drop-target {
@@ -506,7 +506,7 @@
 }
 
 .lane-cell.stage-in_progress .lane-cell-name {
-  color: #79a8d9;
+  color: var(--blue, #79a8d9);
 }
 
 .lane-cell.stage-review .lane-cell-name {
@@ -540,13 +540,13 @@
   padding: 3px 8px;
   color: var(--text);
   background: var(--hover);
-  border: 1px solid #3d414b;
+  border: 1px solid var(--border-strong, #3d414b);
   border-radius: 5px;
 }
 
 .card-start:hover:not(:disabled) {
   border-color: var(--accent);
-  color: #fff;
+  color: var(--strong, #fff);
 }
 
 .card-start:disabled {
@@ -606,17 +606,17 @@
 }
 
 .card-run.running {
-  color: #79a8d9;
+  color: var(--blue, #79a8d9);
 }
 
 .card-run.waiting {
   color: var(--accent);
-  background: rgba(217, 119, 87, 0.12);
+  background: color-mix(in srgb, var(--accent, #d97757) 12%, transparent);
 }
 
 .card-run.review {
   color: var(--ok);
-  background: rgba(79, 191, 122, 0.12);
+  background: color-mix(in srgb, var(--ok, #4fbf7a) 12%, transparent);
 }
 
 /* ---------- Hand-off ---------- */
@@ -754,8 +754,8 @@
 }
 
 .lane-dot.working {
-  background: #79a8d9;
-  box-shadow: 0 0 0 3px rgba(121, 168, 217, 0.18);
+  background: var(--blue, #79a8d9);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--blue, #79a8d9) 18%, transparent);
 }
 
 .lane-dot.idle {
@@ -764,7 +764,7 @@
 
 .lane-dot.calling {
   background: var(--accent);
-  box-shadow: 0 0 0 3px rgba(217, 119, 87, 0.2);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent, #d97757) 20%, transparent);
 }
 
 .lane-dot.away {
@@ -777,7 +777,7 @@
 }
 
 .lane-status.working {
-  color: #79a8d9;
+  color: var(--blue, #79a8d9);
 }
 
 .lane-status.calling {
@@ -805,14 +805,14 @@
 
 /* The card the agent is on now. */
 .card.now {
-  border-color: #79a8d9;
-  box-shadow: 0 0 0 1px rgba(121, 168, 217, 0.35);
+  border-color: var(--blue, #79a8d9);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--blue, #79a8d9) 35%, transparent);
 }
 
 .card-now {
   display: block;
   margin-bottom: 4px;
-  color: #79a8d9;
+  color: var(--blue, #79a8d9);
   font-size: 11px;
   font-weight: 600;
 }

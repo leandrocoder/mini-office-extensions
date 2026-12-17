@@ -1,7 +1,7 @@
 {
   "id": "employee-of-the-month",
   "name": "Employee of the month",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": "Mini Office",
   "description": {
     "en": "A monthly ranking per office, with a podium: 1 point for each 15 minutes of work, plus the points other extensions give (Tasks: 10 per card done). The leader of each office gets a 👑 next to their name.",

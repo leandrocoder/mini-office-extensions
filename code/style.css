@@ -92,7 +92,7 @@
 
 .cd-tab-close:hover {
   color: var(--text);
-  background: #ffffff14;
+  background: color-mix(in srgb, var(--text, #d8dae0) 8%, transparent);
 }
 
 /* Unsaved: a dot that turns into × on hover. */
@@ -136,7 +136,7 @@
 }
 
 .cd-nav:hover:not(:disabled) {
-  background: #5a5d5e50;
+  background: color-mix(in srgb, var(--text, #d8dae0) 14%, transparent);
 }
 
 .cd-nav:disabled {
@@ -265,7 +265,7 @@ button.cd-crumb:hover {
 .cd-md h6 {
   margin: 1.3em 0 0.55em;
   line-height: 1.3;
-  color: #f0f1f4;
+  color: var(--syn-strong, #f0f1f4);
   scroll-margin-top: 12px;
 }
 
@@ -326,11 +326,11 @@ button.cd-crumb:hover {
 }
 
 .cd-md strong {
-  color: #f0f1f4;
+  color: var(--syn-strong, #f0f1f4);
 }
 
 .cd-md a {
-  color: #7fb4ff;
+  color: var(--syn-link, #7fb4ff);
   text-decoration: none;
   cursor: pointer;
 }
@@ -343,15 +343,15 @@ button.cd-crumb:hover {
   padding: 1px 5px;
   font-family: 'SF Mono', Menlo, Consolas, monospace;
   font-size: 0.88em;
-  color: #8fd6a9;
-  background: #22242a;
+  color: var(--syn-string, #8fd6a9);
+  background: var(--raised, #22242a);
   border-radius: 4px;
 }
 
 .cd-md pre {
   padding: 10px 12px;
   overflow-x: auto;
-  background: #101113;
+  background: var(--sunken, #101113);
   border: 1px solid var(--border);
   border-radius: 7px;
 }
@@ -366,8 +366,8 @@ button.cd-crumb:hover {
 
 .cd-md blockquote {
   padding: 0.1em 0 0.1em 1em;
-  color: #a3a7b1;
-  border-left: 3px solid #3a3f4b;
+  color: var(--syn-muted, #a3a7b1);
+  border-left: 3px solid var(--border-strong, #3a3f4b);
 }
 
 .cd-md hr {
@@ -394,12 +394,12 @@ button.cd-crumb:hover {
 
 .cd-md th {
   font-weight: 600;
-  color: #f0f1f4;
-  background: #1e2024;
+  color: var(--syn-strong, #f0f1f4);
+  background: var(--panel, #1e2024);
 }
 
 .cd-md tbody tr:nth-child(2n) td {
-  background: #17181b;
+  background: var(--sidebar-bg, #17181b);
 }
 
 .cd-md img {
@@ -430,7 +430,7 @@ button.cd-crumb:hover {
   font-size: 11px;
   line-height: 18px;
   color: var(--muted);
-  background: #22242a;
+  background: var(--raised, #22242a);
   border: 1px solid var(--border);
   border-radius: 4px;
   vertical-align: middle;
@@ -468,12 +468,12 @@ button.cd-crumb:hover {
   padding: 4px 4px 4px 2px;
   box-sizing: border-box;
   font: 13px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  color: #cccccc;
-  background: #202020;
-  border: 1px solid #454545;
+  color: var(--syn-text, #cccccc);
+  background: var(--panel, #202020);
+  border: 1px solid var(--border-strong, #454545);
   border-top: 0;
   border-radius: 0 0 4px 4px;
-  box-shadow: 0 0 8px 2px #0000005c;
+  box-shadow: 0 0 8px 2px rgb(0 0 0 / calc(0.36 * var(--shade, 1)));
 }
 
 .cd-find button {
@@ -491,11 +491,11 @@ button.cd-crumb:hover {
 }
 
 .cd-find button:hover:not(:disabled) {
-  background: #5a5d5e50;
+  background: color-mix(in srgb, var(--text, #d8dae0) 14%, transparent);
 }
 
 .cd-find button:focus-visible {
-  border-color: #0078d4;
+  border-color: var(--accent, #0078d4);
   outline: none;
 }
 
@@ -537,17 +537,17 @@ button.cd-crumb:hover {
   height: 26px;
   padding-right: 3px;
   box-sizing: border-box;
-  background: #313131;
-  border: 1px solid #3c3c3c;
+  background: var(--raised, #313131);
+  border: 1px solid var(--border-strong, #3c3c3c);
   border-radius: 4px;
 }
 
 .cd-find-box:focus-within {
-  border-color: #0078d4;
+  border-color: var(--accent, #0078d4);
 }
 
 .cd-find-box.invalid {
-  border-color: #be1100;
+  border-color: var(--danger, #be1100);
 }
 
 .cd-find-box input {
@@ -557,14 +557,14 @@ button.cd-crumb:hover {
   margin: 0;
   padding: 0 0 0 6px;
   font: inherit;
-  color: #cccccc;
+  color: var(--syn-text, #cccccc);
   background: none;
   border: 0;
   outline: none;
 }
 
 .cd-find-box input::placeholder {
-  color: #989898;
+  color: var(--syn-muted, #989898);
 }
 
 .cd-find .cd-find-opt {
@@ -575,9 +575,9 @@ button.cd-crumb:hover {
 
 .cd-find .cd-find-opt.on,
 .cd-find .cd-find-btn.on {
-  color: #ffffff;
-  background: #2489db82;
-  border-color: #2488db;
+  color: var(--syn-strong, #ffffff);
+  background: color-mix(in srgb, var(--accent, #d97757) 35%, transparent);
+  border-color: var(--accent, #2488db);
 }
 
 .cd-find .cd-find-btn {
@@ -596,7 +596,7 @@ button.cd-crumb:hover {
 }
 
 .cd-find-count.none {
-  color: #f85149;
+  color: var(--danger, #f85149);
 }
 
 /* ---------- Side bar tree (VS Code's explorer) ---------- */
@@ -646,7 +646,7 @@ button.cd-crumb:hover {
 }
 
 .cd-side-btn:hover {
-  background: #5a5d5e50;
+  background: color-mix(in srgb, var(--text, #d8dae0) 14%, transparent);
 }
 
 .cd-side-hint {
@@ -676,15 +676,15 @@ button.cd-crumb:hover {
 }
 
 .cd-row:hover {
-  background: #2a2d2e;
+  background: var(--hover, #2a2d2e);
 }
 
 .cd-row.on {
-  background: #37373d;
+  background: var(--active, #37373d);
 }
 
 .cd-row:focus-visible {
-  outline: 1px solid #0078d4;
+  outline: 1px solid var(--accent, #0078d4);
 }
 
 .cd-row > .cd-codicon {
@@ -706,7 +706,7 @@ button.cd-crumb:hover {
 
 .cd-folder {
   flex-shrink: 0;
-  color: #dcb67a;
+  color: var(--syn-type, #dcb67a);
 }
 
 /* One vertical line per folder the row is in, under that folder's arrow. */
@@ -716,7 +716,7 @@ button.cd-crumb:hover {
   bottom: 0;
   left: 15px;
   width: calc(var(--depth) * 8px);
-  background: repeating-linear-gradient(to right, #585858 0 1px, transparent 1px 8px);
+  background: repeating-linear-gradient(to right, var(--border-strong, #585858) 0 1px, transparent 1px 8px);
   opacity: 0;
   transition: opacity 0.1s linear;
   pointer-events: none;
