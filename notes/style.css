@@ -65,10 +65,27 @@
   text-overflow: ellipsis;
 }
 
-.notes-autosave {
+.nt-saved {
   flex-shrink: 0;
-  color: var(--muted);
-  font-size: 11px;
+  font-size: 12px;
+  color: var(--ok);
+  opacity: 0;
+  transition: opacity 0.3s;
+}
+
+.nt-saved.on {
+  opacity: 1;
+}
+
+.nt-dot {
+  flex-shrink: 0;
+  font-size: 10px;
+  color: var(--text);
+}
+
+.nt-dot[hidden],
+#notes-discard[hidden] {
+  display: none;
 }
 
 #notes-text {
@@ -290,7 +307,9 @@
   background: var(--hover);
 }
 
-#notes-mode {
+#notes-mode,
+#notes-save,
+#notes-discard {
   flex-shrink: 0;
   height: 28px;
   padding: 0 10px;
@@ -301,7 +320,14 @@
   font-size: 12px;
 }
 
-#notes-mode:hover {
+#notes-save:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+#notes-mode:hover,
+#notes-save:hover:not(:disabled),
+#notes-discard:hover {
   background: var(--hover);
 }
 
@@ -376,6 +402,12 @@
 .nt-md ul,
 .nt-md ol {
   padding-left: 1.6em;
+}
+
+/* A line break in the note is a line break on the screen, like on the phone. */
+.nt-md p,
+.nt-md .md-task {
+  white-space: pre-line;
 }
 
 .nt-md li > p {

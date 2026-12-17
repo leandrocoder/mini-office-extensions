@@ -187,3 +187,9 @@
   color: var(--muted);
   text-align: right;
 }
+
+.notes-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}

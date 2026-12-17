@@ -16,7 +16,11 @@ A list of notes per office. Each note has an owner: you or an agent.
   text changes with them.
 - The editor is the same as the Code extension's: line numbers, folding, several cursors and VS Code's
   find box. Long lines wrap.
-- It saves by itself while you type (`⌘S` saves right away). A new note left empty goes away.
+- `⌘S` or **Save** saves; nothing saves by itself. A dot marks the notes with unsaved text, which
+  stays while the app is open, and **Discard** goes back to the saved text. Agents and the phone see
+  only what you saved. If the note changed meanwhile, saving asks first. A new note left empty goes
+  away.
+- A line break in the text is a line break in the rendered note.
 - The round buttons above the list filter by author.
 - **Owner** changes who the note belongs to.
 
@@ -37,7 +41,7 @@ their office, or also the notes of other offices. They only touch notes of other
 - The palette (⌘P): **Notes: office**.
 - An office with notes stays in the side list even without agents.
 - The phone (side menu, **Notes**): the list with a search, each note shown as Markdown, and the
-  editor that saves by itself.
+  editor, with **Save**.
 
 Turning this extension off takes all of this out of the app. The notes stay in
 `data/extension-data/notes/` and are back when you turn it on.

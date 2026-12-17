@@ -1,8 +1,11 @@
 // The office's notes on the phone: the list with a search, a note shown as Markdown, and the
-// editor that saves by itself. Talks to main.js through ext.call ('notes' and 'setNote').
+// editor, which saves when you tap Save. Talks to main.js through ext.call ('notes' and 'setNote').
 /* global MiniOfficePhone */
 (() => {
-  const SAVE_MS = 800;
+  // Text you did not save, while the page is open: `${office}\n${note id}` -> { text, base (the
+  // saved text it started from) }. The id is empty for a new note.
+  const drafts = new Map();
+  const draftKey = (ext, id) => `${ext.office}\n${id}`;
 
   const known = (ext) => ext.offices().some((o) => o.cwd === ext.office);
   const loadNotes = async (ext) => (await ext.call('notes', ext.office, known(ext)))?.notes || [];
@@ -149,7 +152,7 @@
               el(
                 'button',
                 { type: 'button', class: 'notes-row', onclick: () => ext.go('note', { id: n.id }) },
-                el('span', { class: 'notes-row-title', text: noteTitle(ext, n) }),
+                el('span', { class: 'notes-row-title', text: `${drafts.has(draftKey(ext, n.id)) ? '● ' : ''}${noteTitle(ext, n)}` }),
                 preview(n) ? el('span', { class: 'notes-row-preview', text: preview(n) }) : null,
                 el('span', { class: 'notes-row-meta', text: `${n.authorName} · ${ext.timeAgo(new Date(n.updatedAt).toISOString())}` }),
               ),
@@ -207,63 +210,112 @@
   }
 
   // ---------- The editor ----------
-  // Saves a moment after you stop typing, and when you leave. Text that comes from the computer
-  // does not overwrite what you have not saved yet.
+  // Saves when you tap Save. Text you did not save stays in drafts while the page is open.
 
   async function renderEdit(ext) {
     const { el, fill, root } = ext;
-    const dom = { id: ext.params.id || '', dirty: false, timer: null };
-    ext.setTitle(dom.id ? ext.t('phone.editing') : ext.t('phone.new'));
+    const id = ext.params.id || '';
+    const key = draftKey(ext, id);
+    ext.setTitle(id ? ext.t('phone.editing') : ext.t('phone.new'));
     ext.action(null);
-    const text = el('textarea', { class: 'notes-text', placeholder: ext.t('phone.placeholder') });
-    const status = el('div', { class: 'notes-status' });
-
-    const save = async () => {
-      clearTimeout(dom.timer);
-      dom.timer = null;
-      if (!dom.dirty) return;
-      dom.dirty = false;
-      try {
-        const res = await ext.call('setNote', ext.office, dom.id, text.value, known(ext));
-        if (res?.error || res === null) throw new Error(ext.t('phone.gone'));
-        if (res.id) dom.id = res.id;
-        if (!dom.dirty) status.textContent = ext.t('phone.saved');
-      } catch (err) {
-        dom.dirty = true;
-        status.textContent = '';
-        ext.toast(ext.errorText(err), true);
-      }
-    };
-    text.addEventListener('input', () => {
-      dom.dirty = true;
-      status.textContent = ext.t('phone.saving');
-      clearTimeout(dom.timer);
-      dom.timer = setTimeout(save, SAVE_MS);
-    });
-    text.addEventListener('blur', save);
-    ext.onLeave(save);
-
-    if (dom.id) {
+    ext.actions?.(null);
+    let saved = ''; // the note's text, as far as this screen knows
+    if (id) {
       fill(root, ext.spinner());
       try {
-        const note = (await loadNotes(ext)).find((n) => n.id === dom.id);
+        const note = (await loadNotes(ext)).find((n) => n.id === id);
         if (!ext.live()) return;
-        if (!note) {
+        if (!note && !drafts.has(key)) {
           ext.toast(ext.t('phone.gone'));
           return ext.back();
         }
-        text.value = note.text;
+        saved = note ? note.text : drafts.get(key).base;
       } catch (err) {
         return ext.live() && fill(root, ext.empty(ext.errorText(err)));
       }
     }
+    const draft = drafts.get(key);
+    let base = draft ? draft.base : saved;
+    let busy = false;
+    const text = el('textarea', { class: 'notes-text', placeholder: ext.t('phone.placeholder') });
+    text.value = draft ? draft.text : saved;
+    const status = el('div', { class: 'notes-status' });
+    const dirty = () => text.value.trimEnd() !== base.trimEnd();
+    let setSaveEnabled = () => {};
+
+    const changed = () => {
+      if (dirty()) drafts.set(key, { text: text.value, base });
+      else drafts.delete(key);
+      status.textContent = dirty() ? ext.t('phone.unsaved') : '';
+      setSaveEnabled(dirty() && !busy);
+    };
+    text.addEventListener('input', changed);
+
+    const save = async () => {
+      if (busy || !dirty()) return;
+      busy = true;
+      setSaveEnabled(false);
+      const sent = text.value;
+      try {
+        let target = id;
+        if (id) {
+          // Changed since you opened it (on the computer or by an agent): ask first.
+          const note = (await loadNotes(ext)).find((n) => n.id === id);
+          if (!note) target = ''; // deleted meanwhile: your text becomes a new note
+          else if (note.text.trimEnd() !== base.trimEnd() && note.text.trimEnd() !== sent.trimEnd() && !ext.confirm(ext.t('phone.conflict'))) return;
+        }
+        const res = await ext.call('setNote', ext.office, target, sent, known(ext));
+        if (!res || res.error) throw new Error(ext.t('phone.gone'));
+        base = sent;
+        // Typed while it saved: that stays unsaved, in the same note.
+        if (dirty()) {
+          if (res.id && res.id !== id) {
+            drafts.delete(key);
+            drafts.set(draftKey(ext, res.id), { text: text.value, base });
+            if (ext.live()) ext.replace('edit', { id: res.id });
+          }
+          return;
+        }
+        drafts.delete(key);
+        ext.toast(ext.t('phone.saved'));
+        if (ext.live()) ext.back();
+      } catch (err) {
+        ext.toast(ext.errorText(err), true);
+      } finally {
+        busy = false;
+        if (ext.live()) changed();
+      }
+    };
+    const cancel = () => {
+      if (dirty() && !ext.confirm(ext.t('phone.discardConfirm'))) return;
+      drafts.delete(key);
+      ext.back();
+    };
+
+    // Cancel and Save sit in the top bar (ext.actions). A Remote without it gets them below.
+    let buttons = null;
+    if (typeof ext.actions === 'function') {
+      const [, saveTop] = ext.actions([
+        { label: ext.t('phone.cancel'), onclick: cancel },
+        { label: ext.t('phone.save'), primary: true, disabled: true, onclick: save },
+      ]);
+      setSaveEnabled = (on) => saveTop && (saveTop.disabled = !on);
+    } else {
+      const saveBtn = el('button', { type: 'button', class: 'primary', onclick: save, text: ext.t('phone.save') });
+      setSaveEnabled = (on) => (saveBtn.disabled = !on);
+      buttons = el('div', { class: 'notes-buttons' }, el('button', { type: 'button', onclick: cancel, text: ext.t('phone.cancel') }), saveBtn);
+    }
+
     ext.on('notes', async (p) => {
-      if (dom.dirty || !dom.id || (p?.cwd && p.cwd !== ext.office)) return;
-      const note = (await loadNotes(ext)).find((n) => n.id === dom.id);
-      if (note && !dom.dirty && text.value !== note.text) text.value = note.text;
+      if (busy || dirty() || !id || (p?.cwd && p.cwd !== ext.office)) return;
+      const note = (await loadNotes(ext)).find((n) => n.id === id);
+      if (!note || busy || dirty() || text.value === note.text) return;
+      text.value = note.text;
+      base = note.text;
     });
-    fill(root, el('div', { class: 'notes-editor' }, text, status, el('button', { type: 'button', class: 'primary', onclick: () => ext.back(), text: ext.t('phone.done') })));
-    if (!dom.id) text.focus();
+    fill(root, el('div', { class: 'notes-editor' }, text, status, buttons));
+    changed();
+    if (!id) text.focus();
   }
 
   MiniOfficePhone.extension({

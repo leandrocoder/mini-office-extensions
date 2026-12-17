@@ -2,9 +2,10 @@
 // side bar and the notes of the selected one in the center: the list on the left (filter by
 // author), the open note on the right. A note opens rendered (tables, lists, code...); "Edit" (or
 // a double click) switches to the Markdown editor (editor.js, the same as the Code extension's),
-// and Esc or "View" goes back. An empty note opens in the editor. Saves by itself a moment after
-// you stop typing. ⌘F (Ctrl+F) opens find and replace (in the editor, so from the rendered note it
-// switches to it), and the task list checkboxes of the rendered note can be clicked.
+// and Esc or "View" goes back. An empty note opens in the editor. ⌘S (Ctrl+S) or the Save button
+// saves; a dot marks the notes with unsaved text. ⌘F (Ctrl+F) opens find and replace (in the
+// editor, so from the rendered note it switches to it), and the task list checkboxes of the
+// rendered note can be clicked.
 //
 // Also: who can edit what (the agents' access) at the bottom of the side bar, a box on the office
 // panel, "Notes…" in the agent's ⋯ menu, "Notes: <office>" in the palette (⌘P), and the offices
@@ -12,27 +13,24 @@
 MiniOffice.extension((ext) => {
   const { el, button } = ext.ui;
   const t = ext.t;
-  const SAVE_DELAY_MS = 400;
   const SCRIPT_SRC = document.currentScript?.src || '';
 
-  let notes = {}; // cwd -> [{ id, author, authorName, text, createdAt, updatedAt }]
+  let notes = {}; // cwd -> [{ id, author, authorName, text, createdAt, updatedAt, local (not saved yet) }]
   let access = 'project';
   let loaded = false;
 
   let selected = null; // office shown on the screen
   let openId = null; // id of the open note
   let authorFilter = null; // only the notes of this author ('me' or an agent id)
-  let saveTimer = null;
-  let dirty = false; // text not sent to main.js yet
-  let saving = 0; // saves main.js did not answer yet
-  let held = null; // the open note's text as main.js sent it while you were writing
+  const drafts = new Map(); // unsaved text: note id -> { text, base (the saved text it started from) }
+  let saving = false;
   let editor = null; // editor.js, loaded when the screen first opens
   let editing = false; // the open note is in the editor (else it shows rendered)
   let body = null; // the screen body while it is open
 
   const officeNotes = (cwd) => notes[cwd] || [];
   const openNote = () => officeNotes(selected).find((n) => n.id === openId) || null;
-  const noteTitle = (note) => note.text.split('\n').find((l) => l.trim())?.replace(/^#+\s*/, '').trim() || t('untitled');
+  const noteTitle = (note) => textOf(note).split('\n').find((l) => l.trim())?.replace(/^#+\s*/, '').trim() || t('untitled');
 
   function noteAuthor(note) {
     if (note.author === 'me') return { name: ext.me().name, avatar: ext.me().avatar };
@@ -60,78 +58,110 @@ MiniOffice.extension((ext) => {
   }
 
   // ---------- Saving ----------
+  // Nothing saves by itself: ⌘S or the Save button does, as in the Code extension. Unsaved text
+  // stays in drafts while the app is open, also when you go to another note or screen.
 
-  function flush() {
-    clearTimeout(saveTimer);
-    if (!dirty) return;
-    dirty = false;
-    const note = openNote();
-    if (!note) return;
-    saving++;
-    ext
-      .invoke('update', selected, note.id, note.text)
-      .catch(() => {})
-      .finally(() => {
-        saving--;
-        settle();
-      });
-  }
-
-  // main.js saves the text without the spaces and empty lines at its end, and sends it back. That
-  // is not a change: the editor keeps what you typed (else the space or the Enter you just typed
-  // would go away in the middle of the writing).
+  // main.js saves the text without the spaces and empty lines at its end: that is not a change.
   const sameText = (a, b) => a.trimEnd() === b.trimEnd();
+  const textOf = (note) => drafts.get(note.id)?.text ?? note.text;
 
-  function takeText(text) {
-    if (sameText(editor.value, text)) return;
-    editor.sync(text);
-    if (!editing) renderView({ keepScroll: true });
+  function removeLocally(cwd, id) {
+    drafts.delete(id);
+    notes[cwd] = officeNotes(cwd).filter((n) => n.id !== id);
+    if (!notes[cwd].length) delete notes[cwd];
   }
 
-  // Everything you wrote is saved: if the note ended up with another text (an agent changed it
-  // after your save), show it.
-  function settle() {
-    if (dirty || saving || held === null) return;
-    const text = held;
-    held = null;
+  async function save() {
     const note = openNote();
-    if (!note || !isShown() || sameText(note.text, text)) return;
-    note.text = text;
-    takeText(text);
+    const draft = note && drafts.get(note.id);
+    if (!draft || saving) return;
+    const cwd = selected;
+    const { text } = draft;
+    // A note that is only here and has no text: nothing to save.
+    if (note.local && !text.trim()) return;
+    if (!note.local && !sameText(draft.base, note.text) && !(await ext.ui.confirm(t('conflict', { title: noteTitle(note) })))) return;
+    saving = true;
+    let saved = null;
+    try {
+      if (!note.local) saved = await ext.invoke('update', cwd, note.id, text);
+      // A new note, or one deleted while you were writing in it.
+      if (!saved) {
+        saved = await ext.invoke('create', cwd, text);
+        if (saved && note.author !== 'me') saved = (await ext.invoke('setAuthor', cwd, saved.id, note.author)) || saved;
+      }
+    } catch (err) {
+      console.error('[notes] save', err);
+    }
+    saving = false;
+    if (!saved) return ext.ui.toast?.({ text: t('saveFailed', { title: noteTitle(note) }), tone: 'error' });
+
+    // What was typed while it saved stays unsaved.
+    const now = drafts.get(note.id);
+    const wasOpen = openId === note.id;
+    if (saved.id !== note.id) removeLocally(cwd, note.id);
+    drafts.delete(note.id);
+    if (now && !sameText(now.text, text)) drafts.set(saved.id, { text: now.text, base: saved.text });
+    const at = officeNotes(cwd).findIndex((n) => n.id === saved.id);
+    if (at < 0) (notes[cwd] ||= []).unshift(saved);
+    else notes[cwd][at] = saved;
+    if (wasOpen) openId = saved.id;
+    keepOffices();
+    ext.hub.refresh();
+    ext.side.rerender();
+    renderList();
+    if (wasOpen) flashSaved();
+  }
+
+  function flashSaved() {
+    const s = q('.nt-saved');
+    s.textContent = t('saved');
+    s.classList.add('on');
+    clearTimeout(flashSaved.timer);
+    flashSaved.timer = setTimeout(() => s.classList.remove('on'), 1500);
+  }
+
+  // Back to the saved text. A note that was never saved (or was deleted) goes away.
+  async function discard() {
+    const note = openNote();
+    if (!note || !drafts.has(note.id)) return;
+    if (!(await ext.ui.confirm(t('discardConfirm', { title: noteTitle(note) })))) return;
+    if (note.local) {
+      const cwd = selected;
+      removeLocally(cwd, note.id);
+      if (openId !== note.id) return renderList();
+      openId = null;
+      return selectNote(visibleNotes()[0]?.id || null, { focus: false });
+    }
+    drafts.delete(note.id);
+    if (openId !== note.id) return renderList();
+    editor.sync(officeNotes(selected).find((n) => n.id === note.id)?.text ?? note.text);
+    if (!editing) renderView({ keepScroll: true });
     renderList();
   }
 
-  // Left a new note without writing anything: it goes away.
-  function dropEmpty() {
+  // Left a note with nothing written in it: it goes away.
+  function leaveNote() {
     const note = openNote();
-    if (!note || note.text.trim()) return;
-    notes[selected] = officeNotes(selected).filter((n) => n !== note);
-    if (!notes[selected].length) delete notes[selected];
-    ext.invoke('delete', selected, note.id);
+    if (!note || textOf(note).trim()) return;
+    if (!note.local) {
+      if (drafts.has(note.id)) return; // the saved one still has text
+      ext.invoke('delete', selected, note.id);
+    }
+    removeLocally(selected, note.id);
     openId = null;
   }
 
-  function leaveNote() {
-    flush();
-    if (selected) dropEmpty();
-  }
-
-  window.addEventListener('blur', flush);
-  window.addEventListener('beforeunload', flush);
-  ext.onDispose(() => {
-    flush();
-    window.removeEventListener('blur', flush);
-    window.removeEventListener('beforeunload', flush);
-  });
-
-  // A change from an agent, the phone or a save. The note you are writing keeps your text.
+  // A change from an agent, the phone or a save. Text you did not save stays.
   ext.on('changed', ({ cwd, notes: list }) => {
-    const mine = selected === cwd && (dirty || saving) ? openNote() : null;
-    const next = (list || []).map((n) => {
-      if (n.id !== mine?.id) return n;
-      held = n.text;
-      return { ...n, text: mine.text };
-    });
+    const next = [...(list || [])];
+    for (const note of next) {
+      if (drafts.has(note.id) && sameText(drafts.get(note.id).text, note.text)) drafts.delete(note.id);
+    }
+    // Notes that are only here: new ones, and the deleted ones with text you did not save.
+    for (const note of officeNotes(cwd)) {
+      if (next.some((n) => n.id === note.id)) continue;
+      if (note.local || drafts.has(note.id)) next.unshift({ ...note, local: true });
+    }
     if (next.length) notes[cwd] = next;
     else delete notes[cwd];
     keepOffices();
@@ -140,7 +170,10 @@ MiniOffice.extension((ext) => {
     if (!isShown() || !editor || selected !== cwd) return;
     const note = openNote();
     if (!note) return selectNote(visibleNotes()[0]?.id || null, { focus: false });
-    if (!mine) takeText(note.text);
+    if (!drafts.has(note.id) && !sameText(editor.value, note.text)) {
+      editor.sync(note.text);
+      if (!editing) renderView({ keepScroll: true });
+    }
     renderList();
   });
 
@@ -167,7 +200,9 @@ MiniOffice.extension((ext) => {
           </div>
         </div>
         <span class="spacer"></span>
-        <span class="notes-autosave"></span>
+        <span class="nt-saved" role="status"></span>
+        <button id="notes-discard" type="button" hidden></button>
+        <button id="notes-save" type="button"></button>
         <button id="notes-mode" type="button"></button>
         <button id="notes-delete" type="button">🗑</button>
       </div>
@@ -198,7 +233,7 @@ MiniOffice.extension((ext) => {
   function loadEditor() {
     editorLoad ||= Promise.all([loadScript('vendor/editor.min.js'), loadScript('editor.js')])
       .then(() => {
-        editor = window.MiniOfficeNotesEditor.create(window.MiniOfficeNotesCM, q('#notes-text'), { ext, onChange: onInput, onSave: flush });
+        editor = window.MiniOfficeNotesEditor.create(window.MiniOfficeNotesCM, q('#notes-text'), { ext, onChange: onInput, onSave: save });
       })
       .catch((err) => {
         editorLoad = null; // opening the screen again tries again
@@ -257,7 +292,9 @@ MiniOffice.extension((ext) => {
     q('#notes-new').textContent = `+ ${t('new')}`;
     q('.nt-owner-label').textContent = t('owner');
     q('#notes-owner').title = t('ownerChange');
-    q('.notes-autosave').textContent = t('autosave');
+    q('#notes-save').textContent = t('save');
+    q('#notes-save').title = t('saveTitle');
+    q('#notes-discard').textContent = t('discard');
     q('#notes-delete').title = t('delete');
     q('#notes-delete').setAttribute('aria-label', t('delete'));
     q('#notes-pick').textContent = t('pick');
@@ -279,7 +316,7 @@ MiniOffice.extension((ext) => {
     const note = openNote();
     // Older apps have no toggleTask: their checkboxes stay disabled.
     const opts = ext.ui.toggleTask ? { tasks: true } : undefined;
-    view.innerHTML = note ? ext.ui.markdown(note.text, opts) : '';
+    view.innerHTML = note ? ext.ui.markdown(textOf(note), opts) : '';
     view.scrollTop = keepScroll ? top : 0;
   }
 
@@ -289,45 +326,47 @@ MiniOffice.extension((ext) => {
     labelMode();
     if (on) {
       if (focus) editor.focus();
-    } else {
-      flush();
-      renderView();
-    }
+    } else renderView();
   }
 
   q('#notes-mode').addEventListener('click', () => setEditing(!editing));
+  q('#notes-save').addEventListener('click', save);
+  q('#notes-discard').addEventListener('click', discard);
   q('#notes-view').addEventListener('dblclick', (ev) => {
     if (!ev.target.closest('.md-task')) setEditing(true);
   });
-  // A task checkbox of the rendered note: the [ ] / [x] in the text changes and saves.
+  // A task checkbox of the rendered note: the [ ] / [x] in the text changes, to be saved.
   q('#notes-view').addEventListener('change', (ev) => {
     const box = ev.target.closest('input[data-task]');
     const note = openNote();
     if (!box || !note || !ext.ui.toggleTask) return;
-    const text = ext.ui.toggleTask(note.text, box.dataset.task, box.checked);
+    const text = ext.ui.toggleTask(textOf(note), box.dataset.task, box.checked);
     if (text === null) return renderView({ keepScroll: true });
     editor.sync(text);
     onInput();
   });
-  // ⌘F / Ctrl+F while the screen is open: find and replace in the editor.
-  function onFindKey(ev) {
+  // While the screen is open: ⌘S / Ctrl+S saves, ⌘F / Ctrl+F finds and replaces in the editor.
+  function onKey(ev) {
     const mod = ev.metaKey || ev.ctrlKey;
-    if (!mod || ev.altKey || ev.shiftKey || ev.key.toLowerCase() !== 'f') return;
+    const key = ev.key.toLowerCase();
+    if (!mod || ev.altKey || ev.shiftKey || (key !== 'f' && key !== 's')) return;
     if (!isShown() || !editor || !openNote()) return;
-    // In the editor CodeMirror opens it by itself.
+    // In the editor CodeMirror handles them by itself.
     if (ev.target.closest?.('#notes .cm-editor')) return;
     ev.preventDefault();
+    if (key === 's') return save();
     if (!editing) setEditing(true, { focus: false });
     editor.openSearch();
   }
-  document.addEventListener('keydown', onFindKey);
-  ext.onDispose(() => document.removeEventListener('keydown', onFindKey));
+  document.addEventListener('keydown', onKey);
+  ext.onDispose(() => document.removeEventListener('keydown', onKey));
   // Esc closes the find panel, then goes back from the editor to the rendered note (the screen's
   // escape hook, below).
   function escape() {
     // The find panel closes first.
     if (editor?.closeSearch()) return true;
-    if (!editing || !openNote()?.text.trim()) return false;
+    const note = openNote();
+    if (!editing || !note || !textOf(note).trim()) return false;
     setEditing(false);
     q('#notes-view').focus();
     return true;
@@ -370,13 +409,12 @@ MiniOffice.extension((ext) => {
   function selectNote(id, { focus = true } = {}) {
     if (id !== openId) leaveNote();
     openId = id;
-    held = null;
     const note = openNote();
-    editor.open(note?.text || '');
+    editor.open(note ? textOf(note) : '');
     editor.scrollTop = 0;
     renderList();
-    // Empty notes (new ones) open in the editor; the others rendered.
-    const edit = !!note && !note.text.trim();
+    // Empty notes (new ones) and the ones with unsaved text open in the editor; the others rendered.
+    const edit = !!note && (drafts.has(note.id) || !note.text.trim());
     setEditing(edit, { focus: false });
     if (edit && focus) {
       editor.focus();
@@ -429,7 +467,10 @@ MiniOffice.extension((ext) => {
         const text = el('div', 'note-row-text');
         text.append(el('div', 'note-row-title', noteTitle(note)), el('div', 'note-row-when', ext.ui.when(note.updatedAt)));
         li.title = `${noteTitle(note)}\n${noteAuthor(note).name}`;
-        li.append(avatarNode(note, 'note-row-avatar'), text);
+        const dot = el('span', 'nt-dot', '●');
+        dot.title = t('unsaved');
+        dot.hidden = !drafts.has(note.id);
+        li.append(avatarNode(note, 'note-row-avatar'), text, dot);
         li.addEventListener('click', () => note.id !== openId && selectNote(note.id));
         return li;
       }),
@@ -448,8 +489,16 @@ MiniOffice.extension((ext) => {
     q('#notes-title').textContent = note ? noteTitle(note) : '';
     q('#notes-sub').textContent = note ? `· ${t('createdWhen', { when: ext.ui.when(note.createdAt) })}` : '';
     renderOwner(note);
+    drawSave();
     root.classList.toggle('no-note', !note);
     q('#notes-pick').hidden = !!note;
+  }
+
+  function drawSave() {
+    const unsaved = drafts.has(openId);
+    q('#notes-save').disabled = !unsaved;
+    q('#notes-discard').hidden = !unsaved;
+    if (unsaved) q('.nt-saved').classList.remove('on');
   }
 
   // Who owns the note: you and the agents of the office (and who it was, if they left).
@@ -460,6 +509,7 @@ MiniOffice.extension((ext) => {
     if (!options.some((o) => o.value === note.author)) options.push(new Option(noteAuthor(note).name, note.author));
     select.replaceChildren(...options);
     select.value = note.author;
+    select.disabled = !!note.local; // saved first
   }
 
   q('#notes-owner').addEventListener('change', async (ev) => {
@@ -483,27 +533,27 @@ MiniOffice.extension((ext) => {
   function onInput() {
     const note = openNote();
     if (!note) return;
-    note.text = editor.value;
-    note.updatedAt = new Date().toISOString();
-    dirty = true;
-    clearTimeout(saveTimer);
-    saveTimer = setTimeout(flush, SAVE_DELAY_MS);
-    // Only the title and the date of the note's row change.
+    const text = editor.value;
+    // Text that matches the saved one again is not a draft.
+    if (sameText(text, note.text) && !(note.local && text.trim())) drafts.delete(note.id);
+    else drafts.set(note.id, { text, base: drafts.get(note.id)?.base ?? note.text });
+    drawSave();
+    // Only the title and the dot of the note's row change.
     const li = listEl.querySelector(`[data-id="${CSS.escape(note.id)}"]`);
     if (li) {
       li.querySelector('.note-row-title').textContent = noteTitle(note);
-      li.querySelector('.note-row-when').textContent = ext.ui.when(note.updatedAt);
+      li.querySelector('.nt-dot').hidden = !drafts.has(note.id);
     }
     q('#notes-title').textContent = noteTitle(note);
   }
 
-  q('#notes-new').addEventListener('click', async () => {
-    const cwd = selected;
-    if (!cwd) return;
+  q('#notes-new').addEventListener('click', () => {
+    if (!selected || !editor || !loaded) return;
     leaveNote();
-    const note = await ext.invoke('create', cwd, '');
-    if (!note || selected !== cwd) return;
-    if (!officeNotes(cwd).some((n) => n.id === note.id)) (notes[cwd] ||= []).unshift(note);
+    // Only here until you save it.
+    const now = new Date().toISOString();
+    const note = { id: `new-${crypto.randomUUID()}`, author: 'me', authorName: ext.me().name, text: '', createdAt: now, updatedAt: now, local: true };
+    (notes[selected] ||= []).unshift(note);
     if (authorFilter && authorFilter !== 'me') authorFilter = null;
     openId = null;
     selectNote(note.id);
@@ -512,13 +562,9 @@ MiniOffice.extension((ext) => {
   q('#notes-delete').addEventListener('click', () => {
     const note = openNote();
     if (!note) return;
-    if (note.text.trim() && !confirm(t('confirmDelete', { title: noteTitle(note) }))) return;
-    clearTimeout(saveTimer);
-    dirty = false;
-    const cwd = selected;
-    notes[cwd] = officeNotes(cwd).filter((n) => n !== note);
-    if (!notes[cwd].length) delete notes[cwd];
-    ext.invoke('delete', cwd, note.id);
+    if (textOf(note).trim() && !confirm(t('confirmDelete', { title: noteTitle(note) }))) return;
+    removeLocally(selected, note.id);
+    if (!note.local) ext.invoke('delete', selected, note.id);
     openId = null;
     selectNote(visibleNotes()[0]?.id || null, { focus: false });
   });
@@ -575,7 +621,7 @@ MiniOffice.extension((ext) => {
   // Office panel: the latest notes.
   ext.hub.section((cwd) => {
     const box = ext.ui.section(`📝 ${t('hub.title')}`, button('link', t('hub.open'), () => openNotes({ cwd })));
-    const list = [...officeNotes(cwd)].sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
+    const list = officeNotes(cwd).filter((n) => !n.local).sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
     if (!list.length) {
       box.append(el('p', 'hint', t('hub.empty')));
       return box;
