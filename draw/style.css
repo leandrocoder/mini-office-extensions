@@ -1,0 +1,262 @@
+/* Draw: the list of drawings on the left, the Excalidraw editor in the center. Names start with dr-. */
+
+#ext-view .ext-view-body:has(> #draw) {
+  padding: 0;
+  overflow: hidden;
+}
+
+#draw {
+  display: flex;
+  height: 100%;
+}
+
+#draw [hidden] {
+  display: none !important;
+}
+
+/* ---------- List ---------- */
+
+.dr-side {
+  width: 232px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 10px 0;
+  border-right: 1px solid var(--border);
+  background: var(--sidebar-bg);
+}
+
+#draw.list-hidden .dr-side {
+  display: none;
+}
+
+.dr-side-head {
+  display: flex;
+  gap: 6px;
+}
+
+.dr-new {
+  flex: 1;
+  padding: 7px 12px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--accent);
+  color: #fff;
+  font-weight: 600;
+}
+
+.dr-new:hover {
+  filter: brightness(1.08);
+}
+
+.dr-icon-btn {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+}
+
+.dr-icon-btn:hover {
+  background: var(--active);
+  color: var(--text);
+}
+
+.dr-icon-btn svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.dr-search {
+  padding: 6px 9px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+
+.dr-list {
+  flex: 1;
+  min-height: 0;
+  margin: 0 -10px;
+  padding: 0 10px 12px;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.dr-none {
+  flex: 1;
+  margin: 0;
+  text-align: center;
+}
+
+.dr-list:empty {
+  display: none;
+}
+
+.dr-row {
+  position: relative;
+  margin-bottom: 8px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.dr-row:hover {
+  background: var(--hover);
+}
+
+.dr-row[aria-current='true'] {
+  border-color: var(--accent);
+  background: var(--active);
+}
+
+.dr-row:focus-visible,
+#draw .dr-icon-btn:focus-visible,
+#draw .dr-new:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.dr-thumb {
+  height: 96px;
+  background: #fff;
+}
+
+.dr-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+/* The same filter Excalidraw puts on its canvas in the dark theme. */
+#draw:not(.dr-light) .dr-thumb {
+  filter: invert(93%) hue-rotate(180deg);
+}
+
+.dr-row-text {
+  padding: 7px 10px 8px;
+}
+
+.dr-row-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.dr-row-when {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.dr-row-tools {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--sidebar-bg);
+  opacity: 0;
+}
+
+.dr-row:hover .dr-row-tools,
+.dr-row:focus-within .dr-row-tools {
+  opacity: 1;
+}
+
+.dr-row-tools .dr-icon-btn {
+  width: 26px;
+  height: 26px;
+}
+
+/* ---------- The open drawing ---------- */
+
+.dr-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.dr-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px 6px 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.dr-name {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  text-overflow: ellipsis;
+}
+
+.dr-name:hover:not(:disabled) {
+  border-color: var(--border);
+}
+
+.dr-name:focus {
+  border-color: var(--accent);
+  outline: none;
+}
+
+.dr-status {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.dr-status.failed {
+  color: var(--accent);
+}
+
+.dr-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+.dr-editor {
+  position: absolute;
+  inset: 0;
+}
+
+.dr-message {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  background: var(--bg);
+}
+
+.dr-message .dr-new {
+  flex: none;
+}
