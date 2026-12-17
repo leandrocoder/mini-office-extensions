@@ -163,6 +163,14 @@ MiniOffice.extension((ext) => {
 
   // ---------- The editor ----------
 
+  // With the ?v= of this script, which changes when the extension loads again. The window keeps the
+  // modules it imported by address: after an update it would use the old editor with the new styles.
+  const vendorFile = (file) => {
+    const url = new URL(`vendor/excalidraw/${file}`, SCRIPT_SRC);
+    url.search = new URL(SCRIPT_SRC).search;
+    return url.href;
+  };
+
   let loading = null;
   function loadEditor() {
     if (X) return Promise.resolve();
@@ -171,14 +179,14 @@ MiniOffice.extension((ext) => {
       window.EXCALIDRAW_ASSET_PATH = new URL('vendor/excalidraw/', SCRIPT_SRC).href;
       const css = el('link');
       css.rel = 'stylesheet';
-      css.href = new URL('vendor/excalidraw/editor.css', SCRIPT_SRC).href;
+      css.href = vendorFile('editor.css');
       const styled = new Promise((resolve, reject) => {
         css.onload = resolve;
         css.onerror = () => reject(new Error('editor.css did not load'));
       });
       document.head.append(css);
       ext.onDispose(() => css.remove());
-      const [module] = await Promise.all([import(new URL('vendor/excalidraw/editor.js', SCRIPT_SRC).href), styled]);
+      const [module] = await Promise.all([import(vendorFile('editor.js')), styled]);
       X = module;
     })().catch((err) => {
       loading = null; // opening the screen again tries again
