@@ -22,6 +22,7 @@ function activate(ctx) {
     last: ctx.storage.get('last', {}),
     theme: THEMES.includes(ctx.storage.get('theme')) ? ctx.storage.get('theme') : 'dark',
     listHidden: !!ctx.storage.get('listHidden'),
+    prefs: ctx.storage.get('prefs', {}),
     library: ctx.storage.get('library', []),
   }));
 
@@ -41,6 +42,8 @@ function activate(ctx) {
   // The drawing each office had open, to come back to it.
   ctx.handle('setLast', (cwd, id) => ctx.storage.set('last', { ...ctx.storage.get('last', {}), [cwd]: id }));
   ctx.handle('setTheme', (theme) => THEMES.includes(theme) && ctx.storage.set('theme', theme));
+  // The editor's Preferences menu (arrows that snap, hints...), the same for every drawing.
+  ctx.handle('setPrefs', (prefs) => prefs && typeof prefs === 'object' && ctx.storage.set('prefs', prefs));
   ctx.handle('setListHidden', (hidden) => ctx.storage.set('listHidden', !!hidden));
   // The shapes library is one for every drawing.
   ctx.handle('setLibrary', (items, client) => {

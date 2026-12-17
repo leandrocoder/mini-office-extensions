@@ -15,16 +15,33 @@ const LOCALES = /^(en|pt-BR|es-ES|percentages)-/;
 // Xiaolai (Chinese, 12 MB) stays out: that text uses a font of the computer.
 const SKIP_FONTS = ['Xiaolai'];
 
-let fallbackRemoved = false;
+// Small changes in Excalidraw's own code. Each one has to be found, so a new version cannot lose it unnoticed.
+const PATCHES = [
+  {
+    // It also asks esm.sh for each font. The fonts are here, and nothing comes from the internet.
+    name: 'the font fallback to esm.sh',
+    find: /return (\w+)\.push\(new URL\(\w+,\w+\.ASSETS_FALLBACK_URL\)\),\1\}/,
+    put: 'return $1}',
+  },
+  {
+    // It measures pictures through a blob: address, which the window's Content Security Policy
+    // blocks; its own other way, a data: address, works.
+    name: 'the blob: address of pictures',
+    find: /\w+\?\.createObjectURL\?\w+=\w+\.createObjectURL\((\w+)\):await (\w+)\(\1\)/,
+    put: 'await $2($1)',
+  },
+];
+const patched = new Set();
 const plugin = {
   name: 'mini-office',
   setup(build) {
     build.onResolve({ filter: /^(pica|image-blob-reduce)$/ }, () => ({ path: path.join(here, 'image-resize.js') }));
-    // Excalidraw also asks esm.sh for each font. The fonts are here, and nothing comes from the internet.
-    build.onLoad({ filter: /dist\/prod\/chunk-[^/]+\.js$/ }, (args) => {
-      const code = fs.readFileSync(args.path, 'utf8');
-      const contents = code.replace(/return (\w+)\.push\(new URL\(\w+,\w+\.ASSETS_FALLBACK_URL\)\),\1\}/, 'return $1}');
-      if (contents !== code) fallbackRemoved = true;
+    build.onLoad({ filter: /dist\/prod\/(index|chunk-[^/]+)\.js$/ }, (args) => {
+      let contents = fs.readFileSync(args.path, 'utf8');
+      for (const { name, find, put } of PATCHES) {
+        if (find.test(contents)) patched.add(name);
+        contents = contents.replace(find, put);
+      }
       return { contents, loader: 'js' };
     });
     build.onLoad({ filter: /dist\/prod\/locales\/[^/]+\.js$/ }, (args) =>
@@ -51,7 +68,7 @@ async function main() {
     metafile: true,
     logLevel: 'warning',
   });
-  if (!fallbackRemoved) throw new Error('The font fallback to esm.sh was not found: check it in this version of Excalidraw');
+  for (const { name } of PATCHES) if (!patched.has(name)) throw new Error(`Not found in this version of Excalidraw: ${name}`);
   fs.copyFileSync(path.join(dist, 'index.css'), path.join(out, 'editor.css'));
   fs.cpSync(path.join(dist, 'fonts'), path.join(out, 'fonts'), {
     recursive: true,

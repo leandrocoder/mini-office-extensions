@@ -6,12 +6,15 @@
 
 - `excalidraw-entry.js` lists what `renderer.js` can use.
 - `excalidraw-packages.json` has the exact versions, and `LICENSES.txt` the license of every package in
-  the bundle (Excalidraw is MIT).
+  the bundle (Excalidraw is MIT). Excalidraw is a preview its team
+  publishes (the `next` tag on npm), close to what runs on excalidraw.com: the last stable one, 0.18.1, only
+  holds elbow arrows at a point of a shape, not the simple ones. Go back to a stable version when one with that is out.
 - `image-resize.js` replaces the packages Excalidraw shrinks big images with, which the window's
   Content Security Policy blocks.
 
 `build.js` also leaves out the languages Mini Office does not have, the Chinese font (12 MB) and the
-address Excalidraw would download fonts from.
+address Excalidraw would download fonts from (`PATCHES`; the build stops when a new version changed
+the code they look for).
 
 To build it again (in any empty folder, nothing is added to this repo):
 

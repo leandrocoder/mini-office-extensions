@@ -1,0 +1,1 @@
+import{f as o}from"./HB63TBFD.js";import"./4D6DLB63.js";import"./AJE7WBV6.js";import"./53KZA6TG.js";var i=import.meta.url?new URL(import.meta.url):void 0;if(typeof window>"u"&&typeof self<"u"){let r=o(e=>self.postMessage(e));self.onmessage=e=>{r.handle(e.data)}}export{i as WorkerUrl};

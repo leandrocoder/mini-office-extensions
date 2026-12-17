@@ -9,6 +9,9 @@ want in each office.
 - **Saving**: everything saves by itself, a moment after each change.
 - **The editor** is the whole Excalidraw: shapes, arrows that stick to shapes, free drawing, text,
   images, frames, the shapes library, light and dark. Paste a Mermaid diagram to turn it into shapes.
+- **Arrows on shapes**: take the end of an arrow near the middle of a side and it snaps there (a dot
+  shows the place). With ⌥ (Alt) it stays at the exact point you pick, and with ⌘ (Ctrl) it does not
+  stick. **Preferences**, in the editor's menu, turns this on and off.
 - **Files**: the button next to **New drawing** (or dropping the file on the canvas) imports
   `.excalidraw` files, each one as a new drawing. The editor's menu saves the drawing as a file that opens in
   excalidraw.com, and exports PNG and SVG.

@@ -13,11 +13,13 @@ MiniOffice.extension((ext) => {
   const SAVE_MS = 700;
   const THUMB_MS = 1500;
   const THUMB_SIZE = 320;
+  const PREFS = ['bindingPreference', 'isMidpointSnappingEnabled', 'boxSelectionMode', 'showHints', 'objectsSnapModeEnabled'];
   const LANGS = { en: 'en', 'pt-BR': 'pt-BR', es: 'es-ES' };
 
   let drawings = {}; // cwd -> [{ id, name, createdAt, updatedAt, thumb }], the last changed first
   let last = {}; // cwd -> id of the drawing that was open
   let theme = 'dark';
+  let prefs = {}; // the choices of the editor's Preferences menu (PREFS)
   let listHidden = false;
   let library = [];
   let query = '';
@@ -201,6 +203,10 @@ MiniOffice.extension((ext) => {
       root.classList.toggle('dr-light', theme === 'light');
       ext.invoke('setTheme', theme);
     }
+    if (PREFS.some((name) => appState[name] !== undefined && appState[name] !== prefs[name])) {
+      prefs = Object.fromEntries(PREFS.filter((name) => appState[name] !== undefined).map((name) => [name, appState[name]]));
+      ext.invoke('setPrefs', prefs);
+    }
     const key = sceneKey(elements, appState);
     if (o.savedKey === null) o.savedKey = key; // just loaded
     if (key === o.savedKey) return;
@@ -240,12 +246,10 @@ MiniOffice.extension((ext) => {
     try {
       let thumb = '';
       if (elements.length) {
-        const canvas = await X.exportToCanvas({
-          elements,
-          appState: { exportBackground: true, exportWithDarkMode: false, viewBackgroundColor: o.api.getAppState().viewBackgroundColor },
-          files: o.api.getFiles(),
-          maxWidthOrHeight: THUMB_SIZE,
-          exportPadding: 16,
+        const canvas = await X.exportScene({
+          type: 'canvas',
+          data: { elements, appState: { viewBackgroundColor: o.api.getAppState().viewBackgroundColor }, files: o.api.getFiles() },
+          config: { theme: 'light', maxWidthOrHeight: THUMB_SIZE, padding: 16 },
         });
         thumb = canvas.toDataURL('image/webp', 0.8);
       }
@@ -279,16 +283,16 @@ MiniOffice.extension((ext) => {
           langCode: LANGS[ext.locale()] || 'en',
           name: nameOf(find(o.id) || {}),
           autoFocus: true,
-          initialData: { ...o.data, appState: { ...o.data.appState, theme }, libraryItems: library, scrollToContent: true },
-          excalidrawAPI: (api) => {
-            o.api = api;
+          initialData: { ...o.data, appState: { ...o.data.appState, ...prefs, theme }, libraryItems: library, scrollToContent: true },
+          onExcalidrawAPI: (api) => {
+            if (api) o.api = api; // null when it closes, and the last save still reads from it
           },
           onChange: (elements, appState) => onChange(o, elements, appState),
           onLibraryChange,
           // Opening a file would replace the drawing: the Import button makes a new one instead.
           UIOptions: { canvasActions: { loadScene: false, saveToActiveFile: false, toggleTheme: true, export: { saveFileToDisk: true } } },
         },
-        h(X.MainMenu, null, h(D.Export), h(D.SaveAsImage), h(D.SearchMenu), h(D.Help), h(D.ClearCanvas), h(Separator), h(D.ToggleTheme), h(D.ChangeCanvasBackground)),
+        h(X.MainMenu, null, h(D.Export), h(D.SaveAsImage), h(D.SearchMenu), h(D.Help), h(D.ClearCanvas), h(Separator), h(D.Preferences), h(D.ToggleTheme, { allowSystemTheme: false }), h(D.ChangeCanvasBackground)),
       ),
     );
   }
@@ -553,7 +557,7 @@ MiniOffice.extension((ext) => {
   let loaded = null;
   async function load() {
     const state = await ext.invoke('state');
-    ({ drawings, last, theme, listHidden, library } = state);
+    ({ drawings, last, theme, prefs, listHidden, library } = state);
     root.classList.toggle('dr-light', theme === 'light');
     keepOffices(Object.keys(drawings));
   }
