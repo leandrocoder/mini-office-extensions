@@ -152,9 +152,9 @@ module.exports = {
 - `agents.state(id)`: `{ running, ready, leaving, free }`. `free` is true when the app can hand it
   something (no request going, no question for you open, nothing being typed in its terminal).
 - `agents.lastReply(id)`: the agent's last answer in its conversation.
-- `agents.setTask(id, { text, url })`: sets the current task shown under the agent's name, like
-  the `set_current_task` tool; `null` clears it. Returns the task kept. Newer apps only: check
-  `ctx.agents.setTask` first. `agents.get(id).task` is the current one (`{ text, url }` or null).
+- `agents.get(id).task`: the label under the agent's name (`{ text }` or null), what the agent says
+  it is doing now (up to 20 characters). Only the agent writes it, with the `set_current_task`
+  tool; older apps had `agents.setTask`, which is gone.
 - `agents.onDelegate(fn)`: an agent passed a task to another with `send_task`. `fn({ sender,
   target, task })` returns a `meta` to follow that run (it shows up in `run` events) or null.
 - `me()`: `{ name }` of the person using the app.
@@ -347,8 +347,7 @@ and a `side-item-label` and `side-item-count` inside.
   one office should use these instead of a side bar with the offices; check
   `typeof offices.current === 'function'` to keep working on older apps.
 - `agents.list(cwd?)`, `agents.get(id)`: `{ id, name, cwd, running, status, avatar, profession,
-  appearance, doing, task, approval, stuck }`. `task` is the current task under its name (`{ text,
-  url }` or null, newer apps). `status` is `working`, `idle`, `calling` or `away`;
+  appearance, doing, task, approval, stuck }`. `task` is the label under its name, written by the agent (`{ text }` or null). `status` is `working`, `idle`, `calling` or `away`;
   `avatar` is an image URL; `doing` is what it is doing now; `approval` is true while it waits for
   a permission. `agents.active()` is the agent whose conversation is open (or null);
   `agents.open(id)` opens the conversation. `agents.answer(id, allow)` answers a permission request

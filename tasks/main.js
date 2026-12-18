@@ -322,28 +322,14 @@ function activate(ctx) {
 
   // ---------- The card an agent is on now ----------
   // activeAt: when the agent took it (started from the board, or moved to In progress by the
-  // agent itself). The board marks the latest one as "now", and the agent's current task (the
-  // line under its name) shows the card. It is cleared when the card leaves In progress, only
-  // if it still shows this card (the agent may have set another one).
+  // agent itself). The board marks the latest one as "now". The label under the agent's name is
+  // written by the agent itself (set_current_task), so the board doesn't touch it.
 
-  const taskText = (title) => title.slice(0, 60).trim();
-
-  function takeCard(card, agentId) {
+  function takeCard(card) {
     card.activeAt = new Date().toISOString();
-    if (ctx.agents.get(agentId)) ctx.agents.setTask?.(agentId, { text: taskText(card.title) });
   }
 
-  // The agent's current task goes back to the other card it took last, if there is one.
-  function releaseCard(card, agentId) {
-    if (!isOwnerColumn(agentId) || agentId === 'me') return;
-    const shown = ctx.agents.get(agentId)?.task;
-    if (!shown || shown.url || shown.text !== taskText(card.title)) return;
-    const cwd = ctx.agents.get(agentId)?.cwd;
-    const other = cardsOf(cwd)
-      .filter((c) => c !== card && c.column === agentId && c.activeAt && statusOf(c) === 'in_progress')
-      .sort((a, b) => b.activeAt.localeCompare(a.activeAt))[0];
-    ctx.agents.setTask?.(agentId, other ? { text: taskText(other.title) } : null);
-  }
+  function releaseCard() {}
 
   // The whole card (details included) stays in the log, so it can be restored.
   function deleteCard(cwd, id, by = 'you') {
