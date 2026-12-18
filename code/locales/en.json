@@ -71,5 +71,17 @@
   "search.toggleReplace": "Toggle replace",
   "search.none": "No results",
   "search.count": "{n} of {total}",
-  "search.badRegexp": "Invalid regular expression"
+  "search.badRegexp": "Invalid regular expression",
+  "find.open": "Search in files",
+  "find.title": "Search: {office}",
+  "find.placeholder": "Search in every file",
+  "find.again": "Search again",
+  "find.collapse": "Collapse results",
+  "find.close": "Back to the files",
+  "find.searching": "Searching…",
+  "find.count": "Results: {n} · Files: {files}.",
+  "find.more": "There are more: type more to narrow it down.",
+  "find.slow": "Stopped: it was taking too long. Some files were not searched.",
+  "find.failed": "The search failed.",
+  "palette.find": "Code: search in the files of {office}"
 }

@@ -7,6 +7,7 @@
 // - Markdown opens rendered, with Edit/Preview. Its links open here (#anchors scroll, #L12 goes to
 //   a line, web links go to the browser), and Back/Forward walk the history.
 // - Pictures show as pictures.
+// - ⇧⌘F searches in every file: the side bar shows the search in place of the tree.
 //
 // CodeMirror, marked and DOMPurify are in vendor/editor.min.js. It loads when the screen opens;
 // closing the screen drops it with the editor and the tree. Only unsaved text stays, so it is
@@ -1106,6 +1107,7 @@
       drawTabs();
       drawBar();
       flashSaved();
+      if (searchGot) runSearch();
     }
 
     function toast(text, tone = 'info') {
@@ -1204,6 +1206,7 @@
 
     function resetOffice() {
       shown++;
+      dropSearch();
       tabs = [];
       active = null;
       back = [];
@@ -1238,6 +1241,10 @@
       info = got || { repos: [], readme: null };
       showIgnored = !!prefs?.ignored;
       if (info.missing) return drawEmpty(t('missing'));
+      if (sideMode === 'search') {
+        labelSearch();
+        runSearch();
+      }
       // Several repos: the folders on the way to each one start open, so they are all in sight.
       if (info.repos.length > 1) for (const r of info.repos) expandTo(r);
       loadDir('');
@@ -1256,6 +1263,7 @@
       if (!body || !cwd || !lib) return;
       for (const dir of [...dirs.keys()]) if (dir === '' || open.has(dir)) loadDir(dir, true);
       for (const tab of tabs) await refreshTab(tab);
+      if (searchGot) runSearch();
     }
 
     async function refreshTab(tab) {
@@ -1314,6 +1322,11 @@
     // The explorer, as in VS Code: a header with the folder's name and its buttons, then the rows.
     function renderSide(side) {
       side.classList.add('cd-side');
+      if (sideMode === 'search') {
+        labelSearch();
+        drawSearch();
+        return side.append(searchPanel().dom);
+      }
       if (!cwd) return side.append(el('p', 'hint cd-side-hint', t('noOffice')));
       const head = el('div', 'cd-side-head');
       const name = el('span', 'cd-side-office', officeName(cwd));
@@ -1332,6 +1345,8 @@
           open.clear();
           ext.side.rerender();
         }),
+        // Last, so it sits in the corner while the others are hidden.
+        iconButton('cd-side-btn cd-side-stay', 'search', `${t('find.open')} (${MAC ? '⇧⌘F' : 'Ctrl+Shift+F'})`, showSearch),
       );
       side.append(head);
       const list = el('div', 'cd-tree');
@@ -1389,6 +1404,260 @@
       }
     }
 
+    // ---------- Search in every file ----------
+    // VS Code's search, in the side bar in place of the tree. main.js reads the files; a match
+    // opens its file with the text selected.
+
+    const SEARCH_WAIT = 250; // after the last key typed
+    const searchKey = crypto.randomUUID(); // this window, for main.js: a new search stops its last one
+    const searchOn = { caseSensitive: false, wholeWord: false, regexp: false };
+    let sideMode = 'files'; // or 'search'
+    let searchUi = null; // { dom, input, box, options, status, list }, made the first time
+    let searchGot = null; // what main.js answered: { files, more, slow } or { error }
+    let searchTimer = null;
+    let searchRun = 0;
+    const searchClosed = new Set(); // files folded in the results
+
+    function searchPanel() {
+      if (searchUi) return searchUi;
+      const dom = el('div', 'cd-search');
+      const form = el('div', 'cd-search-form');
+      const box = el('div', 'cd-find-box');
+      const input = el('input');
+      input.type = 'text';
+      input.spellcheck = false;
+      input.autocomplete = 'off';
+      box.append(input);
+      const options = {};
+      const option = (key, icon) => {
+        const b = iconButton('cd-find-opt', icon, '', () => {
+          searchOn[key] = !searchOn[key];
+          labelSearch();
+          runSearch();
+        });
+        options[key] = b;
+        box.append(b);
+      };
+      option('caseSensitive', 'case-sensitive');
+      option('wholeWord', 'whole-word');
+      option('regexp', 'regex');
+      form.append(box);
+      const status = el('div', 'cd-search-status');
+      status.setAttribute('role', 'status');
+      const list = el('div', 'cd-tree');
+      list.setAttribute('role', 'tree');
+      const head = el('div', 'cd-side-head');
+      const top = el('div', 'cd-search-top');
+      top.append(head, form, status);
+      dom.append(top, list);
+
+      input.addEventListener('input', () => {
+        clearTimeout(searchTimer);
+        searchTimer = setTimeout(runSearch, SEARCH_WAIT);
+      });
+      dom.addEventListener('keydown', (e) => {
+        if (e.isComposing) return;
+        const combo = e.altKey && !e.shiftKey && (MAC ? e.metaKey && !e.ctrlKey : !e.ctrlKey && !e.metaKey);
+        const hit = combo && { KeyC: options.caseSensitive, KeyW: options.wholeWord, KeyR: options.regexp }[e.code];
+        if (hit) hit.click();
+        else if (e.key === 'Enter' && e.target === input) runSearch();
+        else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+          const rows = [...list.querySelectorAll('.cd-row')];
+          const at = rows.indexOf(e.target);
+          if (at < 0 && e.target !== input) return;
+          if (e.key === 'ArrowUp' && at <= 0) input.focus();
+          else rows[at + (e.key === 'ArrowDown' ? 1 : -1)]?.focus();
+        } else return;
+        e.preventDefault();
+        e.stopPropagation();
+      });
+      searchUi = { dom, head, input, box, options, status, list };
+      return searchUi;
+    }
+
+    // The texts and the state of the buttons (the language can change while the app is open).
+    function labelSearch() {
+      const { head, input, options } = searchPanel();
+      const name = el('span', 'cd-side-office', t('find.title', { office: officeName(cwd) }));
+      name.title = ext.ui.tildify?.(cwd) || cwd || '';
+      head.replaceChildren(
+        name,
+        iconButton('cd-side-btn', 'refresh', t('find.again'), runSearch),
+        iconButton('cd-side-btn', 'collapse-all', t('find.collapse'), () => {
+          for (const f of searchGot?.files || []) searchClosed.add(f.rel);
+          drawSearch();
+        }),
+        iconButton('cd-side-btn cd-side-stay', 'close', `${t('find.close')} (Esc)`, showFiles),
+      );
+      input.placeholder = t('find.placeholder');
+      input.setAttribute('aria-label', t('find.placeholder'));
+      const titles = {
+        caseSensitive: t('search.matchCase') + (MAC ? ' (⌥⌘C)' : ' (Alt+C)'),
+        wholeWord: t('search.byWord') + (MAC ? ' (⌥⌘W)' : ' (Alt+W)'),
+        regexp: t('search.regexp') + (MAC ? ' (⌥⌘R)' : ' (Alt+R)'),
+      };
+      for (const [key, b] of Object.entries(options)) {
+        b.title = titles[key];
+        b.setAttribute('aria-label', titles[key]);
+        b.setAttribute('aria-pressed', searchOn[key]);
+        b.classList.toggle('on', searchOn[key]);
+      }
+    }
+
+    // Shows the search, looking for the text selected in the editor (if any).
+    function showSearch() {
+      if (!body) return;
+      const main = view?.hasFocus ? view.state.selection.main : null;
+      const picked = main && !main.empty ? view.state.sliceDoc(main.from, main.to) : '';
+      const { dom, input } = searchPanel();
+      sideMode = 'search';
+      if (!ext.side.isShown()) ext.view.open();
+      if (!dom.isConnected) ext.side.rerender();
+      if (picked && !picked.includes('\n')) {
+        input.value = searchOn.regexp ? picked.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&') : picked;
+        runSearch();
+      } else if (input.value && !searchGot) runSearch();
+      input.focus();
+      input.select();
+    }
+
+    function showFiles() {
+      dropSearch();
+      sideMode = 'files';
+      searchUi?.dom.remove(); // the side bar keeps the search while it is there
+      ext.side.rerender();
+    }
+
+    // Forgets the results (not the text) and stops the search going on.
+    function dropSearch() {
+      clearTimeout(searchTimer);
+      if (searchRun && searchUi?.dom.classList.contains('busy')) ext.invoke('stopSearch', searchKey).catch(() => {});
+      searchRun++;
+      searchGot = null;
+      searchClosed.clear();
+      searchUi?.dom.classList.remove('busy');
+      searchUi?.list.replaceChildren();
+    }
+
+    // The text typed and not saved, searched in place of what is on the disk.
+    function unsavedTexts() {
+      stashView();
+      const out = {};
+      for (const [rel, draft] of drafts.get(cwd) || []) out[rel] = draft.text;
+      for (const tab of tabs) if (tab.kind === 'text' && tab.dirty) out[tab.rel] = tab.state.doc.toString();
+      return out;
+    }
+
+    async function runSearch() {
+      clearTimeout(searchTimer);
+      if (!cwd || info?.missing || sideMode !== 'search') return;
+      const { dom, input } = searchPanel();
+      if (!input.value) {
+        dropSearch();
+        return drawSearch();
+      }
+      const run = ++searchRun;
+      dom.classList.add('busy');
+      drawStatus();
+      const got = await ext
+        .invoke('search', cwd, { text: input.value, ...searchOn }, { key: searchKey, unsaved: unsavedTexts() })
+        .catch(() => ({ error: 'failed' }));
+      if (run !== searchRun || !body) return;
+      dom.classList.remove('busy');
+      searchGot = got;
+      drawSearch();
+    }
+
+    function drawStatus() {
+      const { dom, input, box, status } = searchPanel();
+      const bad = searchGot?.error === 'badRegexp';
+      box.classList.toggle('invalid', bad);
+      status.classList.toggle('bad', !!searchGot?.error);
+      if (!input.value) return void (status.textContent = '');
+      if (!searchGot) return void (status.textContent = dom.classList.contains('busy') ? t('find.searching') : '');
+      if (searchGot.error) return void (status.textContent = t(bad ? 'search.badRegexp' : 'find.failed'));
+      const files = searchGot.files?.length || 0;
+      const n = (searchGot.files || []).reduce((sum, f) => sum + f.matches.length, 0);
+      const lines = [n ? t('find.count', { n, files }) : t('search.none')];
+      if (searchGot.slow) lines.push(t('find.slow'));
+      else if (searchGot.more) lines.push(t('find.more'));
+      status.textContent = lines.join(' ');
+    }
+
+    function drawSearch() {
+      const { list } = searchPanel();
+      // Drawing again keeps the row with the focus.
+      const focused = list.contains(document.activeElement) ? document.activeElement.dataset.key : null;
+      drawStatus();
+      list.replaceChildren();
+      for (const file of searchGot?.files || []) {
+        const isOpen = !searchClosed.has(file.rel);
+        const head = treeRow(
+          button('side-item cd-line cd-row', '', () => {
+            if (isOpen) searchClosed.add(file.rel);
+            else searchClosed.delete(file.rel);
+            drawSearch();
+          }),
+          0,
+        );
+        head.title = file.rel;
+        head.dataset.key = file.rel;
+        head.setAttribute('role', 'treeitem');
+        head.setAttribute('aria-level', 1);
+        head.setAttribute('aria-expanded', isOpen);
+        const twisty = el('span', 'cd-twisty');
+        twisty.append(codicon(isOpen ? 'chevron-down' : 'chevron-right'));
+        const names = el('span', 'side-item-label', baseName(file.rel));
+        names.append(el('span', 'cd-hit-dir', dirOf(file.rel)));
+        head.append(twisty, fileIcon(file.rel), names, el('span', 'side-item-count', String(file.matches.length)));
+        list.append(head);
+        if (!isOpen) continue;
+        for (const m of file.matches) {
+          const row = treeRow(button('side-item cd-line cd-row cd-hit', '', () => openMatch(file.rel, m)), 1);
+          row.title = `${file.rel}:${m.line}`;
+          row.dataset.key = `${file.rel}:${m.line}:${m.col}`;
+          row.setAttribute('role', 'treeitem');
+          row.setAttribute('aria-level', 2);
+          const text = el('span', 'side-item-label');
+          text.append(m.before, el('mark', '', m.text), m.after);
+          row.append(text, el('span', 'cd-hit-line', String(m.line)));
+          list.append(row);
+        }
+      }
+      if (focused) [...list.children].find((r) => r.dataset.key === focused)?.focus();
+    }
+
+    // Opens the file at the match, in the editor (Markdown too, which would open rendered).
+    async function openMatch(rel, m) {
+      await navigate(rel);
+      const tab = activeTab();
+      if (tab?.rel !== rel || tab.kind !== 'text' || !body) return;
+      if (tab.mode !== 'edit') {
+        tab.mode = 'edit';
+        drawBar();
+        await showTab(tab);
+      }
+      // After showTab puts the tab's scroll back.
+      requestAnimationFrame(() => {
+        if (!view || viewTab !== tab) return;
+        const { doc } = view.state;
+        const line = doc.line(Math.min(m.line, doc.lines)); // the file can be shorter by now
+        const from = Math.min(line.from + m.col, line.to);
+        const to = Math.min(from + m.length, line.to);
+        view.dispatch({ selection: { anchor: from, head: to }, effects: lib.cm.EditorView.scrollIntoView(from, { y: 'center' }) });
+        view.focus();
+      });
+    }
+
+    // ⇧⌘F, from anywhere while the screen is open (the side bar is outside of it).
+    function onKey(e) {
+      const mod = MAC ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+      if (!mod || !e.shiftKey || e.altKey || e.code !== 'KeyF' || document.querySelector('.modal:not(.hidden)')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      showSearch();
+    }
+
     // ---------- Registration ----------
 
     // Closing the screen drops the editor, the tabs' text, the tree and the library; only the
@@ -1402,6 +1671,8 @@
       page.textContent = '';
       tabsEl.textContent = '';
       window.removeEventListener('focus', onFocus);
+      document.removeEventListener('keydown', onKey, true);
+      sideMode = 'files';
       unloadLib();
       unloadIcons();
     }
@@ -1415,14 +1686,20 @@
         b.append(root);
         if (first) {
           window.addEventListener('focus', onFocus);
+          document.addEventListener('keydown', onKey, true);
           loadOffice();
         }
       },
       keep: () => !!body,
       leave: teardown,
-      // Esc first closes the suggestions, then the search panel, then leaves the editor; the next
-      // one closes the screen.
+      // Esc in the search of every file goes back to the tree. Else it first closes the
+      // suggestions, then the search panel, then leaves the editor; the next one closes the screen.
       escape() {
+        if (sideMode === 'search' && searchUi.dom.contains(document.activeElement)) {
+          showFiles();
+          view?.focus();
+          return true;
+        }
         if (!view) return false;
         if (lib?.cm.completionStatus(view.state)) {
           lib.cm.closeCompletion(view);
@@ -1440,7 +1717,8 @@
         return false;
       },
     });
-    ext.side.set({ render: renderSide });
+    // Repainting would take the focus off the search and its results: it draws itself.
+    ext.side.set({ render: renderSide, keep: () => sideMode === 'search' && !!searchUi?.dom.isConnected });
 
     if (globalOffice) {
       ext.offices.onChange(() => {
@@ -1455,7 +1733,17 @@
     ext.palette.add(() => {
       const c = pickOffice();
       if (!c) return [];
-      return [{ icon: '⌨', label: t('palette', { office: officeName(c) }), run: () => ext.view.open() }];
+      return [
+        { icon: '⌨', label: t('palette', { office: officeName(c) }), run: () => ext.view.open() },
+        {
+          icon: '🔍',
+          label: t('palette.find', { office: officeName(c) }),
+          run() {
+            ext.view.open();
+            showSearch();
+          },
+        },
+      ];
     });
 
     return teardown;

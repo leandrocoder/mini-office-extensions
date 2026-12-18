@@ -198,4 +198,4 @@ async function readImage(root, rel) {
   return `data:${type};base64,${(await fs.promises.readFile(at.full)).toString('base64')}`;
 }
 
-module.exports = { scanOffice, findRepos, listDir, readFile, writeFile, readImage, inside, pickReadme };
+module.exports = { scanOffice, findRepos, listDir, readFile, writeFile, readImage, inside, pickReadme, SKIP, HIDDEN, IMAGES, TEXT_MAX, toPosix };

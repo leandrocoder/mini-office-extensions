@@ -49,6 +49,22 @@ The box works like VS Code's. The keys in parentheses are for Windows and Linux.
   Preserve case (`⌥⌘P`, `Alt+P`) keeps the case of what it replaces. With a regular expression, `$1`,
   `$&`, `\n` and `\t` work.
 
+## Search in every file
+
+`⇧⌘F` (`Ctrl+Shift+F`), the magnifying glass next to the folder's name or the palette (`⌘P`) show the
+search in place of the tree. With text selected in the editor, it looks for that text.
+
+- It searches while you type, with the same options as the find box: match case, whole word and
+  regular expression. Results come by file, with the line of each match; a click on one opens the
+  file with the match selected.
+- It looks in what the tree shows with the ignored files hidden, in every repo of the office.
+  Ignored files are never searched, nor are pictures, binaries and files over 5 MB.
+- Tabs with changes not saved are searched as they are on the screen.
+- It shows up to 2,000 matches and stops after 15 seconds, saying so. Regular expressions match inside
+  one line, and skip lines over 5,000 characters (minified code).
+- `↓` and `↑` walk the results, `Enter` opens one. Esc in the search goes back to the tree.
+- It only searches: there is no replace in every file, and it isnt on the phone.
+
 ## Markdown
 
 Markdown files open rendered, with **Edit** / **Preview** (a double click on the page edits too).

@@ -71,5 +71,17 @@
   "search.toggleReplace": "Mostrar ou esconder o substituir",
   "search.none": "Sem resultados",
   "search.count": "{n} de {total}",
-  "search.badRegexp": "Expressão regular inválida"
+  "search.badRegexp": "Expressão regular inválida",
+  "find.open": "Buscar nos arquivos",
+  "find.title": "Busca: {office}",
+  "find.placeholder": "Buscar em todos os arquivos",
+  "find.again": "Buscar de novo",
+  "find.collapse": "Recolher resultados",
+  "find.close": "Voltar para os arquivos",
+  "find.searching": "Buscando…",
+  "find.count": "Resultados: {n} · Arquivos: {files}.",
+  "find.more": "Há mais: escreva mais para filtrar.",
+  "find.slow": "Interrompida: estava demorando demais. Alguns arquivos ficaram de fora.",
+  "find.failed": "A busca falhou.",
+  "palette.find": "Code: buscar nos arquivos de {office}"
 }

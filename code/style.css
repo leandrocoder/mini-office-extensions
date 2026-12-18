@@ -476,7 +476,8 @@ button.cd-crumb:hover {
   box-shadow: 0 0 8px 2px rgb(0 0 0 / calc(0.36 * var(--shade, 1)));
 }
 
-.cd-find button {
+.cd-find button,
+.cd-search-form button {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -490,11 +491,13 @@ button.cd-crumb:hover {
   cursor: pointer;
 }
 
-.cd-find button:hover:not(:disabled) {
+.cd-find button:hover:not(:disabled),
+.cd-search-form button:hover {
   background: color-mix(in srgb, var(--text, #d8dae0) 14%, transparent);
 }
 
-.cd-find button:focus-visible {
+.cd-find button:focus-visible,
+.cd-search-form button:focus-visible {
   border-color: var(--accent, #0078d4);
   outline: none;
 }
@@ -567,13 +570,15 @@ button.cd-crumb:hover {
   color: var(--syn-muted, #989898);
 }
 
-.cd-find .cd-find-opt {
+.cd-find .cd-find-opt,
+.cd-search-form .cd-find-opt {
   width: 20px;
   height: 20px;
   border-radius: 3px;
 }
 
 .cd-find .cd-find-opt.on,
+.cd-search-form .cd-find-opt.on,
 .cd-find .cd-find-btn.on {
   color: var(--syn-strong, #ffffff);
   background: color-mix(in srgb, var(--accent, #d97757) 35%, transparent);
@@ -641,7 +646,8 @@ button.cd-crumb:hover {
 }
 
 .cd-side:hover .cd-side-btn,
-.cd-side-head:focus-within .cd-side-btn {
+.cd-side-head:focus-within .cd-side-btn,
+.cd-side-btn.cd-side-stay {
   opacity: 1;
 }
 
@@ -733,4 +739,72 @@ button.cd-crumb:hover {
 .cd-dot {
   font-size: 9px;
   color: var(--text);
+}
+
+/* ---------- Search in every file (in the side bar, in place of the tree) ---------- */
+
+.cd-search-top {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--sidebar-bg, #141517);
+}
+
+.cd-search-form {
+  padding: 4px 10px 6px;
+  font-size: 13px;
+}
+
+.cd-search-form .cd-find-box {
+  width: 100%;
+}
+
+.cd-search-status {
+  min-height: 16px;
+  padding: 0 14px 6px;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--muted);
+}
+
+.cd-search-status.bad {
+  color: var(--danger, #f85149);
+}
+
+/* Only a search that takes a while dims the last results. */
+.cd-search.busy .cd-tree {
+  opacity: 0.5;
+  transition: opacity 0.2s linear 0.3s;
+}
+
+.cd-search .cd-row {
+  scroll-margin-top: 90px;
+  content-visibility: auto;
+  contain-intrinsic-height: 22px;
+}
+
+.cd-hit-dir {
+  margin-left: 6px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.cd-hit {
+  padding-left: 30px;
+}
+
+.cd-hit .side-item-label {
+  white-space: pre;
+}
+
+.cd-hit mark {
+  color: inherit;
+  background: #ea5c0055;
+  border-radius: 2px;
+}
+
+.cd-hit-line {
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--muted);
 }

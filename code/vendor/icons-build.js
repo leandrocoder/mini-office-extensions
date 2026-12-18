@@ -10,7 +10,7 @@ const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
 const CODICONS = [
   'arrow-down', 'arrow-left', 'arrow-right', 'arrow-up', 'case-sensitive', 'chevron-down', 'chevron-right',
   'close', 'collapse-all', 'eye', 'eye-closed', 'folder', 'folder-opened', 'list-selection', 'preserve-case', 'refresh', 'regex',
-  'replace', 'replace-all', 'repo', 'whole-word',
+  'replace', 'replace-all', 'repo', 'search', 'whole-word',
 ];
 const codicons = {};
 for (const name of CODICONS) {

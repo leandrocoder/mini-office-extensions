@@ -3,6 +3,7 @@
 // office the app knows.
 
 const { scanOffice, listDir, readFile, writeFile, readImage, inside } = require('./files');
+const { searchOffice, stopSearch, stopSearches } = require('./search');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -64,6 +65,10 @@ module.exports = {
         return { error: 'failed' };
       }
     });
+    // Search in every file. key: the window asking (a new search stops its last one). unsaved:
+    // { rel: text } of the tabs with changes, searched as they are on the screen.
+    ctx.handle('search', (cwd, query, { key, unsaved } = {}) => searchOffice(office(cwd), query, { key: String(key || ''), unsaved: unsaved || {} }));
+    ctx.handle('stopSearch', (key) => stopSearch(String(key || '')));
     ctx.handle('write', (cwd, rel, text, opts) => writeFile(office(cwd), rel, text, opts));
     ctx.handle('image', (cwd, rel) => readImage(office(cwd), rel));
     // The window's icons (vendor/README.md). The font goes as bytes: the page cannot load a font
@@ -93,4 +98,5 @@ module.exports = {
     ctx.handle('prefs', () => ctx.storage.get('prefs', { ignored: false }));
     ctx.handle('setPrefs', (prefs) => ctx.storage.set('prefs', { ignored: !!prefs?.ignored }));
   },
+  deactivate: stopSearches,
 };
