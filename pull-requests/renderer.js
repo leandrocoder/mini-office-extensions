@@ -204,7 +204,6 @@ MiniOffice.extension((ext) => {
   if (hasCurrent && typeof ext.offices.onChange === 'function') {
     ext.offices.onChange((cwd) => {
       paintBadge();
-      load(cwd, HUB_FILTER);
       if (ext.view.isOpen()) ext.view.rerender();
     });
   }
@@ -265,5 +264,4 @@ MiniOffice.extension((ext) => {
     return box;
   });
 
-  load(currentOffice(), HUB_FILTER);
 });

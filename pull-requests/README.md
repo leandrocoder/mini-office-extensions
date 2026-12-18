@@ -14,7 +14,8 @@ The open pull requests of the current office's GitHub repos, yours by default.
   with them.
 - **Badge**: the icon shows how many of your PRs fail CI in the current office.
 
-It looks again every 5 minutes (the last office and filter you opened), and **Refresh** looks right away.
+It looks only when you open the screen or the office panel (each answer is kept for a minute),
+and **Refresh** looks right away. Nothing runs in the background.
 
 Needs the [GitHub CLI](https://cli.github.com) installed and logged in (`gh auth login`). Private
 repos work with that login.
