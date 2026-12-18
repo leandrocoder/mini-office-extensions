@@ -4,7 +4,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const { scanOffice, listDir, readFile, writeFile, readImage, pickReadme } = require('../code/files');
+const { scanOffice, listDir, readFile, writeFile, readImage, pickReadme, createEntry, renameEntry, duplicateFile, trashEntry } = require('../code/files');
 
 function tmp() {
   return fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'code-ext-')));
@@ -112,4 +112,64 @@ test('a folder answers with its README, a binary file and pictures are told apar
   assert.equal(await readImage(root, 'logo.png'), 'data:image/png;base64,iVBORw==');
   assert.equal(await readImage(root, 'blob.bin'), null);
   assert.equal(pickReadme(['readme.txt', 'README', 'README.md']), 'README.md');
+});
+
+test('create: a file or a folder, never over something else or outside', async () => {
+  const root = tmp();
+  write(root, 'src/a.js', 'keep');
+  assert.deepEqual(await createEntry(root, 'src', 'b.js', false), { rel: 'src/b.js' });
+  assert.equal(fs.readFileSync(path.join(root, 'src/b.js'), 'utf8'), '');
+  assert.deepEqual(await createEntry(root, '', 'lib', true), { rel: 'lib' });
+  assert.ok(fs.statSync(path.join(root, 'lib')).isDirectory());
+  assert.deepEqual(await createEntry(root, 'src', 'a.js', false), { error: 'exists' });
+  assert.deepEqual(await createEntry(root, '', 'src', true), { error: 'exists' });
+  assert.equal(fs.readFileSync(path.join(root, 'src/a.js'), 'utf8'), 'keep');
+  for (const name of ['', '.', '..', '../x', 'a/b', 'a\\b', 'a\0b', null]) assert.deepEqual(await createEntry(root, '', name, false), { error: 'badName' });
+  assert.deepEqual(await createEntry(root, '..', 'x', false), { error: 'notFound' });
+});
+
+test('rename: files and folders, keeping what is already there', async () => {
+  const root = tmp();
+  write(root, 'src/a.js', 'a');
+  write(root, 'src/b.js', 'b');
+  assert.deepEqual(await renameEntry(root, 'src/a.js', 'b.js'), { error: 'exists' });
+  assert.equal(fs.readFileSync(path.join(root, 'src/b.js'), 'utf8'), 'b');
+  assert.deepEqual(await renameEntry(root, 'src/a.js', 'A.js'), { rel: 'src/A.js' }); // only the case
+  assert.ok(fs.readdirSync(path.join(root, 'src')).includes('A.js'));
+  assert.deepEqual(await renameEntry(root, 'src', 'lib'), { rel: 'lib' });
+  assert.equal(fs.readFileSync(path.join(root, 'lib/A.js'), 'utf8'), 'a');
+  assert.deepEqual(await renameEntry(root, 'lib/A.js', '../x'), { error: 'badName' });
+  for (const rel of ['', '.', '..', 'gone.js', 'lib/..', '../x']) assert.deepEqual(await renameEntry(root, rel, 'y'), { error: 'notFound' });
+});
+
+test('duplicate: a free name next to the file', async () => {
+  const root = tmp();
+  write(root, 'src/a.test.js', 'a');
+  write(root, '.env', 'e');
+  assert.deepEqual(await duplicateFile(root, 'src/a.test.js'), { rel: 'src/a.test copy.js' });
+  assert.deepEqual(await duplicateFile(root, 'src/a.test.js'), { rel: 'src/a.test copy 2.js' });
+  assert.equal(fs.readFileSync(path.join(root, 'src/a.test copy 2.js'), 'utf8'), 'a');
+  assert.deepEqual(await duplicateFile(root, '.env'), { rel: '.env copy' });
+  assert.deepEqual(await duplicateFile(root, 'src'), { error: 'notFound' });
+});
+
+test('trash: the link and not its target, never the office folder or outside', async () => {
+  const root = tmp();
+  const out = tmp();
+  write(out, 'secret.txt', 's');
+  write(root, 'src/a.js', 'a');
+  const trashed = [];
+  const trash = async (full) => trashed.push(full);
+  assert.deepEqual(await trashEntry(root, 'src', trash), { rel: 'src' });
+  for (const rel of ['', '.', '..', 'src/..', 'gone', '../x', path.join(out, 'secret.txt')]) assert.deepEqual(await trashEntry(root, rel, trash), { error: 'notFound' });
+  assert.deepEqual(trashed, [path.join(root, 'src')]);
+  if (process.platform !== 'win32') {
+    fs.symlinkSync(path.join(root, 'src'), path.join(root, 'link'));
+    fs.symlinkSync(out, path.join(root, 'out'));
+    await trashEntry(root, 'link', trash);
+    assert.equal(trashed[1], path.join(root, 'link'));
+    assert.deepEqual(await trashEntry(root, 'out/secret.txt', trash), { error: 'notFound' });
+    assert.deepEqual(await duplicateFile(root, 'out/secret.txt'), { error: 'notFound' });
+  }
+  assert.deepEqual(await trashEntry(root, 'src', async () => Promise.reject(new Error('no trash'))), { error: 'failed' });
 });

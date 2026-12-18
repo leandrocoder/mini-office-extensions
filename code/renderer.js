@@ -1207,6 +1207,8 @@
 
     function resetOffice() {
       shown++;
+      closeMenu();
+      naming = null;
       dropSearch();
       tabs = [];
       active = null;
@@ -1352,8 +1354,12 @@
       side.append(head);
       const list = el('div', 'cd-tree');
       list.setAttribute('role', 'tree');
+      // Outside the rows, the menu is the office folder's.
+      list.addEventListener('contextmenu', (e) => openMenu(e, null));
+      head.addEventListener('contextmenu', (e) => openMenu(e, null));
       drawDir(list, '', 0);
       side.append(list);
+      if (naming) focusNaming();
       const row = revealRow != null && [...list.querySelectorAll('.cd-row')].find((r) => r.title === revealRow);
       if (row) {
         revealRow = null;
@@ -1377,13 +1383,20 @@
         row.append('…');
         return list.append(row);
       }
+      if (naming && !naming.item && naming.dir === rel) list.append(nameRow(depth));
       for (const item of got.items) {
         if (item.ignored && !showIgnored) continue;
         const path = rel ? `${rel}/${item.name}` : item.name;
         const isOpen = item.dir && open.has(path);
+        if (naming?.item && naming.path === path) {
+          list.append(nameRow(depth));
+          if (isOpen) drawDir(list, path, depth + 1);
+          continue;
+        }
         const cls = `side-item cd-line cd-row${item.ignored ? ' cd-ignored' : ''}${path === active ? ' on' : ''}`;
         const row = treeRow(button(cls, '', () => (item.dir ? toggleDir(path) : navigate(path))), depth);
         row.title = path;
+        row.addEventListener('contextmenu', (e) => openMenu(e, { ...item, path }, row));
         row.setAttribute('role', 'treeitem');
         row.setAttribute('aria-level', depth + 1);
         if (item.dir) {
@@ -1403,6 +1416,271 @@
         row.append(t('more', { n: got.more }));
         list.append(row);
       }
+    }
+
+    // ---------- The tree's menu ----------
+
+    let menu = null; // { dom, row } of the menu open
+    let naming = null; // the name being typed in the tree: { dir, isDir, input } for a new one, plus { item, path } to rename
+
+    // item: { path, name, dir } of the row, or null for the office's folder.
+    function menuItems(item) {
+      const path = item?.path ?? '';
+      const folder = !item || item.dir ? path : dirOf(path);
+      const here = !ext.remote; // in a browser, these would open on the computer
+      const full = path ? `${cwd}/${path}` : cwd;
+      return [
+        // false: not for this one; null: a line between groups.
+        !!item && !item.dir && [t('menu.open'), () => navigate(path)],
+        here && !!item && !item.dir && [t('openDefault'), () => ext.invoke('openPath', cwd, path)],
+        here && [t('reveal'), () => ext.invoke('reveal', cwd, path)],
+        null,
+        [t('menu.newFile'), () => startNaming({ dir: folder, isDir: false })],
+        [t('menu.newFolder'), () => startNaming({ dir: folder, isDir: true })],
+        null,
+        [t('menu.copyPath'), () => copyText(cwd.includes('\\') ? full.replace(/\//g, '\\') : full)],
+        !!item && [t('menu.copyRelative'), () => copyText(path)],
+        null,
+        !!item && [t('menu.rename'), () => startNaming({ dir: dirOf(path), isDir: item.dir, item, path })],
+        !!item && !item.dir && [t('menu.duplicate'), () => duplicate(path)],
+        !!item && [t('menu.trash'), () => trash(item), 'danger'],
+      ];
+    }
+
+    function openMenu(e, item, row = null) {
+      e.preventDefault();
+      e.stopPropagation();
+      closeMenu();
+      if (!cwd || info?.missing || naming) return;
+      const dom = el('div', 'menu cd-menu');
+      dom.setAttribute('role', 'menu');
+      let gap = false; // a line only between two groups that have something
+      for (const entry of menuItems(item)) {
+        if (entry === null) gap = !!dom.childElementCount;
+        if (!entry) continue;
+        if (gap) dom.append(el('div', 'menu-sep'));
+        gap = false;
+        const [text, run, cls = ''] = entry;
+        const b = button(cls, text, () => {
+          closeMenu();
+          run();
+        });
+        b.setAttribute('role', 'menuitem');
+        dom.append(b);
+      }
+      dom.addEventListener('contextmenu', (ev) => ev.preventDefault());
+      dom.addEventListener('keydown', (ev) => {
+        const items = [...dom.querySelectorAll('button')];
+        const at = items.indexOf(document.activeElement);
+        if (ev.key === 'Tab') closeMenu(); // Esc: the view's escape()
+        else if (ev.key === 'ArrowDown') items[(at + 1) % items.length].focus();
+        else if (ev.key === 'ArrowUp') items[(at <= 0 ? items.length : at) - 1].focus();
+        else return;
+        ev.preventDefault();
+        ev.stopPropagation();
+      });
+      document.body.append(dom);
+      // From the keyboard the event has no place of its own: under the row.
+      const box = row?.getBoundingClientRect();
+      const [x, y] = e.clientX || e.clientY || !box ? [e.clientX, e.clientY] : [box.left + 24, box.bottom];
+      dom.style.left = `${Math.max(4, Math.min(x, innerWidth - dom.offsetWidth - 4))}px`;
+      dom.style.top = `${Math.max(4, Math.min(y, innerHeight - dom.offsetHeight - 4))}px`;
+      row?.classList.add('cd-menu-on');
+      menu = { dom, row };
+      document.addEventListener('pointerdown', menuOutside, true);
+      document.addEventListener('wheel', menuOutside, true);
+      window.addEventListener('blur', closeMenu);
+      window.addEventListener('resize', closeMenu);
+      dom.querySelector('button').focus();
+    }
+
+    function menuOutside(e) {
+      if (!menu?.dom.contains(e.target)) closeMenu();
+    }
+
+    function closeMenu() {
+      if (!menu) return;
+      menu.dom.remove();
+      menu.row?.classList.remove('cd-menu-on');
+      menu = null;
+      document.removeEventListener('pointerdown', menuOutside, true);
+      document.removeEventListener('wheel', menuOutside, true);
+      window.removeEventListener('blur', closeMenu);
+      window.removeEventListener('resize', closeMenu);
+    }
+
+    async function copyText(text) {
+      try {
+        await navigator.clipboard.writeText(text);
+        toast(t('menu.copied'), 'ok');
+      } catch {
+        toast(t('menu.copyFailed'), 'error');
+      }
+    }
+
+    function changeFailed(error, file) {
+      const key = { exists: 'menu.exists', badName: 'menu.badName', trash: 'menu.trashFailed', notFound: 'notFound', readOnly: 'menu.readOnly' }[error] || 'menu.failed';
+      toast(t(key, { file }), 'error');
+    }
+
+    // A field in the tree, where the new name goes. Enter or leaving it takes the name, Esc drops it.
+    async function startNaming(what) {
+      const id = shown;
+      if (!what.item && what.dir) {
+        expandTo(what.dir, true);
+        await loadDir(what.dir);
+        if (id !== shown || !body) return;
+      }
+      const input = el('input', 'cd-name');
+      input.type = 'text';
+      input.spellcheck = false;
+      input.autocomplete = 'off';
+      input.value = what.item?.name || '';
+      input.setAttribute('aria-label', t(what.item ? 'menu.rename' : what.isDir ? 'menu.newFolder' : 'menu.newFile'));
+      const mine = (naming = { ...what, input });
+      input.addEventListener('keydown', (e) => {
+        if (e.isComposing) return;
+        e.stopPropagation(); // the app's shortcuts
+        if (e.key !== 'Enter') return; // Esc: the view's escape()
+        e.preventDefault();
+        finishNaming(mine);
+      });
+      // Still the focused element: it was the window that lost the focus.
+      input.addEventListener('blur', () => document.activeElement !== input && input.isConnected && finishNaming(mine));
+      ext.side.rerender();
+    }
+
+    function nameRow(depth) {
+      const row = treeRow(el('div', 'cd-line cd-naming'), depth);
+      const { input, isDir, item } = naming;
+      const icon = () => (isDir ? folderIcon(false) : fileIcon(input.value || 'x'));
+      let shownIcon = icon();
+      input.oninput = () => {
+        const next = icon();
+        shownIcon.replaceWith(next);
+        shownIcon = next;
+      };
+      const twisty = el('span', 'cd-twisty');
+      if (isDir) twisty.append(codicon(item && open.has(naming.path) ? 'chevron-down' : 'chevron-right'));
+      row.append(twisty, shownIcon, input);
+      return row;
+    }
+
+    function focusNaming() {
+      const { input, item, isDir } = naming;
+      // After the app puts the side bar's scroll back.
+      requestAnimationFrame(() => {
+        if (naming?.input !== input) return;
+        input.focus();
+        input.scrollIntoView({ block: 'nearest' });
+        // A file's name without its extension, as in VS Code.
+        const dot = item && !isDir ? input.value.lastIndexOf('.') : 0;
+        input.setSelectionRange(0, dot > 0 ? dot : input.value.length);
+      });
+    }
+
+    function cancelNaming() {
+      naming = null;
+      ext.side.rerender();
+    }
+
+    async function finishNaming(what) {
+      if (naming !== what) return; // Enter already took it
+      const name = what.input.value.trim();
+      const id = shown;
+      cancelNaming();
+      if (!name || name === what.item?.name) return;
+      const got = await (what.item ? ext.invoke('rename', cwd, what.path, name) : ext.invoke('create', cwd, what.dir, name, what.isDir)).catch(() => ({ error: 'failed' }));
+      if (id !== shown || !body) return;
+      if (got.error) return changeFailed(got.error, name);
+      if (what.item) await movedInTree(what.path, got.rel);
+      await loadDir(what.dir, true);
+      if (id !== shown || !body) return;
+      if (what.item) return;
+      if (what.isDir) return revealInTree(got.rel);
+      await navigate(got.rel);
+      editNow(got.rel);
+    }
+
+    // Straight to typing, Markdown too (it would open rendered, and it is empty).
+    function editNow(rel) {
+      const tab = activeTab();
+      if (tab?.rel !== rel || tab.kind !== 'text') return;
+      if (tab.mode !== 'edit') toggleMode();
+      view?.focus();
+    }
+
+    const isIn = (rel, dir) => rel === dir || rel.startsWith(`${dir}/`);
+
+    // from (a file, or a folder with all it has) is now called to: the tabs follow it, with their
+    // unsaved text.
+    async function movedInTree(from, to) {
+      const moved = (rel) => (rel != null && isIn(rel, from) ? to + rel.slice(from.length) : rel);
+      stashView();
+      const hit = active != null && isIn(active, from);
+      for (const tab of tabs) {
+        if (!isIn(tab.rel, from)) continue;
+        const before = tab.rel;
+        tab.rel = moved(before);
+        if (!tab.loaded || baseName(before) === baseName(tab.rel)) continue;
+        // Another extension can be another language, or not be text anymore.
+        if (viewTab === tab) viewTab = null;
+        if (tab.dirty) {
+          if (langKey(before) !== langKey(tab.rel)) tab.state = makeState(tab.rel, tab.state.doc.toString());
+          if (!isMarkdown(tab.rel)) tab.mode = 'edit';
+        } else {
+          tab.loaded = false;
+          if (isMarkdown(before) !== isMarkdown(tab.rel)) tab.mode = undefined;
+        }
+      }
+      const kept = drafts.get(cwd);
+      if (kept) drafts.set(cwd, new Map([...kept].map(([rel, d]) => [moved(rel), d])));
+      active = moved(active);
+      back = back.map(moved);
+      ahead = ahead.map(moved);
+      open = new Set([...open].map(moved));
+      for (const rel of [...dirs.keys()]) if (isIn(rel, from)) dirs.delete(rel);
+      if (info) info.repos = info.repos.map(moved);
+      if (hit) return activate(active, { push: false });
+      drawTabs();
+      saveSession();
+    }
+
+    async function duplicate(rel) {
+      const id = shown;
+      const got = await ext.invoke('duplicate', cwd, rel).catch(() => ({ error: 'failed' }));
+      if (id !== shown || !body) return;
+      if (got.error) return changeFailed(got.error, baseName(rel));
+      await loadDir(dirOf(rel), true);
+      if (id === shown && body) navigate(got.rel);
+    }
+
+    async function trash({ path: rel, name, dir }) {
+      const id = shown;
+      stashView();
+      const unsaved = tabs.some((x) => x.dirty && isIn(x.rel, rel)) || [...(drafts.get(cwd)?.keys() || [])].some((x) => isIn(x, rel));
+      const ask = t(dir ? 'menu.trashFolder' : 'menu.trashFile', { file: name });
+      if (!(await ext.ui.confirm(unsaved ? `${ask}\n\n${t('menu.trashUnsaved')}` : ask))) return;
+      const got = await ext.invoke('trash', cwd, rel).catch(() => ({ error: 'failed' }));
+      if (id !== shown || !body) return;
+      if (got.error) return changeFailed(got.error === 'failed' ? 'trash' : got.error, name);
+      const at = tabs.findIndex((x) => x.rel === active);
+      const gone = (x) => isIn(x, rel);
+      const next = active != null && gone(active) ? tabs.slice(at).find((x) => !gone(x.rel)) || tabs.slice(0, at).reverse().find((x) => !gone(x.rel)) : null;
+      tabs = tabs.filter((x) => !gone(x.rel));
+      back = back.filter((x) => !gone(x));
+      ahead = ahead.filter((x) => !gone(x));
+      for (const x of [...(drafts.get(cwd)?.keys() || [])]) if (gone(x)) drafts.get(cwd).delete(x);
+      for (const x of [...dirs.keys()]) if (gone(x)) dirs.delete(x);
+      for (const x of [...open]) if (gone(x)) open.delete(x);
+      if (info) info.repos = info.repos.filter((x) => !gone(x));
+      if (active != null && gone(active)) {
+        active = null;
+        if (next) await activate(next.rel, { push: false });
+        else drawEmpty();
+      } else drawTabs();
+      saveSession();
+      loadDir(dirOf(rel), true);
     }
 
     // ---------- Search in every file ----------
@@ -1693,9 +1971,20 @@
       },
       keep: () => !!body,
       leave: teardown,
-      // Esc in the search of every file goes back to the tree. Else it first closes the
+      // Esc closes the tree's menu or drops the name being typed. In the search of every file it
+      // goes back to the tree. Else it first closes the
       // suggestions, then the search panel, then leaves the editor; the next one closes the screen.
       escape() {
+        if (menu) {
+          const { row } = menu;
+          closeMenu();
+          if (row?.isConnected) row.focus();
+          return true;
+        }
+        if (naming) {
+          cancelNaming();
+          return true;
+        }
         if (sideMode === 'search' && searchUi.dom.contains(document.activeElement)) {
           showFiles();
           view?.focus();
@@ -1718,8 +2007,9 @@
         return false;
       },
     });
-    // Repainting would take the focus off the search and its results: it draws itself.
-    ext.side.set({ render: renderSide, keep: () => sideMode === 'search' && !!searchUi?.dom.isConnected });
+    // Repainting would take the focus off the search and its results (it draws itself) and off a name
+    // being typed.
+    ext.side.set({ render: renderSide, keep: () => (sideMode === 'search' ? !!searchUi?.dom.isConnected : !!naming?.input.isConnected) });
 
     if (globalOffice) {
       ext.offices.onChange(() => {

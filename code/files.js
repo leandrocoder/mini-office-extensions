@@ -198,4 +198,95 @@ async function readImage(root, rel) {
   return `data:${type};base64,${(await fs.promises.readFile(at.full)).toString('base64')}`;
 }
 
-module.exports = { scanOffice, findRepos, listDir, readFile, writeFile, readImage, inside, pickReadme, SKIP, HIDDEN, IMAGES, TEXT_MAX, toPosix };
+// ---------- Changing the tree ----------
+// Each answers { rel } of what is there now, or { error: 'badName' | 'exists' | 'notFound' |
+// 'readOnly' | 'failed' }. Nothing is ever written over.
+
+// A file or folder of the office itself, as { full, rel }: a link is the link, not what it points
+// to. null for the office's own folder and for what is outside.
+async function entryAt(root, rel) {
+  if (typeof rel !== 'string' || rel.includes('\0')) return null;
+  const name = path.basename(rel);
+  if (badName(name)) return null;
+  const parent = await inside(root, path.dirname(rel));
+  if (!parent) return null;
+  const full = path.join(parent.full, name);
+  const stat = await fs.promises.lstat(full).catch(() => null);
+  return stat && { full, rel: parent.rel ? `${parent.rel}/${name}` : name, dir: parent.full, dirRel: parent.rel, stat };
+}
+
+function badName(name) {
+  if (typeof name !== 'string' || !name || name === '.' || name === '..' || /[/\\\0]/.test(name)) return true;
+  return process.platform === 'win32' && /[<>:"|?*]|[. ]$/.test(name);
+}
+
+function changeError(err) {
+  if (err.code === 'EEXIST') return { error: 'exists' };
+  if (err.code === 'ENOENT') return { error: 'notFound' };
+  return { error: ['EACCES', 'EPERM', 'EROFS'].includes(err.code) ? 'readOnly' : 'failed' };
+}
+
+// A new empty file or folder, called name, in the folder dirRel ('' is the office's).
+async function createEntry(root, dirRel, name, isDir) {
+  if (badName(name)) return { error: 'badName' };
+  const at = await inside(root, dirRel);
+  if (!at) return { error: 'notFound' };
+  try {
+    const full = path.join(at.full, name);
+    if (isDir) await fs.promises.mkdir(full);
+    else await fs.promises.writeFile(full, '', { flag: 'wx' });
+    return { rel: at.rel ? `${at.rel}/${name}` : name };
+  } catch (err) {
+    return changeError(err);
+  }
+}
+
+async function renameEntry(root, rel, name) {
+  if (badName(name)) return { error: 'badName' };
+  const at = await entryAt(root, rel);
+  if (!at) return { error: 'notFound' };
+  const full = path.join(at.dir, name);
+  const there = await fs.promises.lstat(full).catch(() => null);
+  // Only the case changed, on a disk where that is the same file.
+  const same = there && there.ino === at.stat.ino && there.dev === at.stat.dev && name.toLowerCase() === path.basename(at.full).toLowerCase();
+  if (there && !same) return { error: 'exists' };
+  try {
+    await fs.promises.rename(at.full, full);
+    return { rel: at.dirRel ? `${at.dirRel}/${name}` : name };
+  } catch (err) {
+    return changeError(err);
+  }
+}
+
+// A copy of a file next to it: "cart.js" -> "cart copy.js", "cart copy 2.js"...
+async function duplicateFile(root, rel) {
+  const at = await entryAt(root, rel);
+  const from = at && (await inside(root, at.rel)); // a link is copied as the file it points to
+  if (!from || !(await fs.promises.stat(from.full)).isFile()) return { error: 'notFound' };
+  const ext = path.extname(at.full);
+  const stem = path.basename(at.full, ext);
+  for (let n = 1; n < 1000; n++) {
+    const name = `${stem} copy${n > 1 ? ` ${n}` : ''}${ext}`;
+    try {
+      await fs.promises.copyFile(from.full, path.join(at.dir, name), fs.constants.COPYFILE_EXCL);
+      return { rel: at.dirRel ? `${at.dirRel}/${name}` : name };
+    } catch (err) {
+      if (err.code !== 'EEXIST') return changeError(err);
+    }
+  }
+  return { error: 'exists' };
+}
+
+// Moves a file or folder to the system's trash. trash(fullPath) does it (Electron's, in main.js).
+async function trashEntry(root, rel, trash) {
+  const at = await entryAt(root, rel);
+  if (!at) return { error: 'notFound' };
+  try {
+    await trash(at.full);
+    return { rel: at.rel };
+  } catch {
+    return { error: 'failed' };
+  }
+}
+
+module.exports = { createEntry, renameEntry, duplicateFile, trashEntry, scanOffice, findRepos, listDir, readFile, writeFile, readImage, inside, pickReadme, SKIP, HIDDEN, IMAGES, TEXT_MAX, toPosix };

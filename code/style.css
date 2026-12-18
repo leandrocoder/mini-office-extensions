@@ -689,6 +689,38 @@ button.cd-crumb:hover {
   background: var(--active, #37373d);
 }
 
+.cd-row.cd-menu-on {
+  outline: 1px solid var(--accent, #0078d4);
+}
+
+/* Room under the rows for the office folder's menu. */
+.cd-side > .cd-tree {
+  min-height: calc(100% - 24px);
+  box-sizing: border-box;
+}
+
+.cd-menu {
+  z-index: 60;
+}
+
+.cd-menu button:focus-visible {
+  outline: none;
+  background: var(--active, #37373d);
+}
+
+.cd-name {
+  flex: 1;
+  min-width: 0;
+  height: 20px;
+  padding: 0 4px;
+  font: inherit;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--accent, #0078d4);
+  border-radius: 3px;
+  outline: none;
+}
+
 .cd-row:focus-visible {
   outline: 1px solid var(--accent, #0078d4);
 }

@@ -17,6 +17,17 @@ The buttons next to the folder's name show with the mouse over the side bar: sho
 (dimmed), read the open folders again (they also read again when you come back to the window) and
 collapse every folder.
 
+The right button opens a menu:
+
+- on a file: open, open with the default app, show in folder, copy the path (whole or from the
+  office's folder), rename, duplicate and move to trash, plus a new file or folder next to it
+- on a folder: a new file or folder in it, show in folder, copy the path, rename and move to trash
+- on the empty space or the office's name: the same for the office's folder, but rename and trash
+
+New names are typed in the tree: `Enter` takes the name, Esc drops it. Nothing is written over: a name
+that is taken gives an error. Open tabs follow a file or folder you rename, with their unsaved text.
+What you delete goes to the system's trash, and it asks first.
+
 ## Editing
 
 - A file opens in a tab. Tabs with changes not saved have a dot; closing one asks first.
@@ -33,7 +44,7 @@ collapse every folder.
   agent edited it, for example), saving asks before writing over it.
 - A tab without changes shows the new text when the file changes on disk.
 - Esc closes the suggestions, then the search, then leaves the editor; one more closes the screen.
-- The editor only writes files that exist: it doesnt create, rename or delete files.
+- Saving only writes files that exist. To create, rename or delete one, use the tree's menu.
 
 ## Find and replace
 
