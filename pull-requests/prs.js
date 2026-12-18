@@ -1,4 +1,4 @@
-// Pull requests extension, the logic without Electron (tested in test/pull-requests.test.js).
+// Git extension, the pull requests part without Electron (tested in test/pull-requests.test.js).
 // Finds the GitHub repos of an office (its folder, or the repos one level inside it when the folder
 // is not a repo) and lists their open PRs with the GitHub CLI (gh).
 const fs = require('fs');
@@ -158,4 +158,4 @@ async function collect(cwd, filter, { gh, repoOf = new Map(), login = '', now = 
   return { ...base, at: now(), login, error: null, repos };
 }
 
-module.exports = { collect, FILTERS, summarize, checksState, repoDirs, errorKind, ghRunner, FIELDS };
+module.exports = { inBatches, collect, FILTERS, summarize, checksState, repoDirs, errorKind, ghRunner, FIELDS };

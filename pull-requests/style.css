@@ -1,4 +1,4 @@
-/* Pull requests extension: the screen and the rows on the office panel. */
+/* Git extension: the screen and the rows on the office panel. */
 
 .prs {
   max-width: 980px;
@@ -179,4 +179,212 @@
   margin: 0 6px 0 0;
   font-size: 15px;
   font-weight: 600;
+}
+
+/* ---------- Changes ---------- */
+
+.git-repo {
+  margin-bottom: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--sidebar-bg);
+  padding: 0 12px;
+}
+
+.git-repo[open] {
+  padding-bottom: 10px;
+}
+
+.git-repo-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 0;
+  cursor: pointer;
+  list-style: none;
+  min-width: 0;
+}
+
+.git-repo-head::before,
+.git-file-head::before {
+  content: '›';
+  flex: none;
+  width: 8px;
+  color: var(--muted);
+  transition: transform 0.1s;
+}
+
+.git-repo[open] > .git-repo-head::before,
+.git-file[open] > .git-file-head::before {
+  transform: rotate(90deg);
+}
+
+.git-repo-name {
+  font-weight: 600;
+  flex: none;
+}
+
+.git-branch {
+  min-width: 0;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  font: 12px Menlo, 'SF Mono', Consolas, monospace;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.git-sync {
+  flex: none;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.git-total {
+  margin-left: auto;
+  flex: none;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.git-info {
+  margin: 0 0 8px;
+}
+
+.git-group-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 10px 0 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.git-file-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  cursor: pointer;
+  list-style: none;
+  min-width: 0;
+}
+
+.git-file-head:hover,
+.git-file-head:focus-visible {
+  background: var(--hover);
+  outline: none;
+}
+
+.git-letter {
+  flex: none;
+  width: 14px;
+  text-align: center;
+  font: 700 11px Menlo, 'SF Mono', Consolas, monospace;
+  color: var(--yellow);
+}
+
+.git-letter.added,
+.git-letter.untracked {
+  color: var(--green);
+}
+
+.git-letter.deleted,
+.git-letter.conflict {
+  color: var(--danger);
+}
+
+.git-letter.renamed {
+  color: var(--blue);
+}
+
+.git-path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.git-dir {
+  color: var(--muted);
+}
+
+.git-counts {
+  flex: none;
+  display: inline-flex;
+  gap: 6px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.git-add {
+  color: var(--green);
+}
+
+.git-del {
+  color: var(--danger);
+}
+
+.git-diff {
+  margin: 4px 0 10px;
+}
+
+.git-code {
+  overflow: auto;
+  max-height: 70vh;
+  padding: 6px 0;
+  background: var(--sunken);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font: 12px/1.5 Menlo, 'SF Mono', Consolas, monospace;
+  tab-size: 4;
+  user-select: text;
+}
+
+/* As wide as the longest line, so the colors follow the scroll. */
+.git-line {
+  display: flex;
+  width: max-content;
+  min-width: 100%;
+  white-space: pre;
+}
+
+.git-line.add {
+  background: color-mix(in srgb, var(--ok) 13%, transparent);
+}
+
+.git-line.del {
+  background: color-mix(in srgb, var(--danger) 13%, transparent);
+}
+
+.git-line.hunk {
+  padding: 2px 10px;
+  color: var(--blue);
+}
+
+.git-line.note {
+  color: var(--muted);
+}
+
+.git-no {
+  flex: none;
+  width: 44px;
+  padding-right: 8px;
+  text-align: right;
+  color: var(--muted);
+  user-select: none;
+}
+
+.git-sign {
+  flex: none;
+  width: 16px;
+  text-align: center;
+  user-select: none;
+}
+
+.git-text {
+  padding-right: 12px;
 }
