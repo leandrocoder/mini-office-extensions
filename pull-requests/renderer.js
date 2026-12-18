@@ -1,6 +1,6 @@
 // Git extension, window part: one screen for the office picked on the top bar. On the left, the repos
-// with open PRs about you (opened by you, asking your review, mentioning you): in each, the branch on
-// this computer compared with the remote, and the PRs. The picked one opens its files right there, and
+// with open PRs about you, the ones you opened at first, or the ones asking your review or mentioning
+// you: in each, the branch on this computer compared with the remote, and the PRs. The picked one opens its files right there, and
 // the diff of the picked file takes the right side.
 // On the office panel, a tile and a box with the same PRs and a box with the branches of the same
 // repos; commands in the palette and a badge with how many of your PRs fail CI.
@@ -19,7 +19,7 @@ MiniOffice.extension((ext) => {
   const BRANCH_ICON =
     '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="4" cy="3.5" r="1.8"/><circle cx="4" cy="12.5" r="1.8"/><circle cx="12" cy="5.5" r="1.8"/><path d="M4 5.3v5.4M12 7.3c0 2.4-3.6 2.2-7 3.6"/></svg>';
   const LETTER = { modified: 'M', added: 'A', deleted: 'D', renamed: 'R', untracked: 'U', conflict: '!' };
-  const KEYS = { against: 'mo-ext-git-against', mode: 'mo-ext-git-mode', width: 'mo-ext-git-list' };
+  const KEYS = { against: 'mo-ext-git-against', mode: 'mo-ext-git-mode', width: 'mo-ext-git-list', closed: 'mo-ext-git-closed' };
 
   const currentOffice = () => ext.offices.current?.() || ext.agents.active()?.cwd || null;
   const officeName = (cwd) => ext.offices.get(cwd)?.name || ext.ui.tildify(cwd);
@@ -160,7 +160,7 @@ MiniOffice.extension((ext) => {
 
   // -> { groups: [{ name, url, items }], others: [the same], waiting }. An item is a PR or a repo on
   // this computer: { key, pr } or { key, local }.
-  // Only the repos with PRs about you. The others stay out, behind a line at the end of the list; when
+  // Only the repos with PRs in the filter. The ones with no PR about you stay out, behind a line at the end of the list; when
   // GitHub cant say which are which, they all show.
   function model(cwd) {
     const prs = prResults.get(cwd);
@@ -170,8 +170,9 @@ MiniOffice.extension((ext) => {
     const groups = (prs?.repos || []).map((repo) => {
       const here = repo.dirs.map((dir) => left.get(dir)).filter(Boolean);
       for (const r of here) left.delete(r.dir);
-      return { name: repo.repo, url: repo.url, items: [...here.map(localItem), ...repo.prs.map((pr) => ({ key: `pr\n${pr.url}`, pr }))] };
-    });
+      const shown = repo.prs.filter((pr) => pr.reasons.includes(filter));
+      return { name: repo.repo, url: repo.url, count: shown.length, items: [...here.map(localItem), ...shown.map((pr) => ({ key: `pr\n${pr.url}`, pr }))] };
+    }).filter((g) => g.count);
     const rest = [...left.values()].map((repo) => ({ name: repo.name, dir: repo.dir, items: [localItem(repo)] }));
     if (!prs) return { groups: [], others: [], waiting: true };
     const unknown = (g) => (prs.error && !prs.repos.length) || prs.unread.includes(g.dir);
@@ -192,6 +193,29 @@ MiniOffice.extension((ext) => {
   const pickedFile = new Map(); // item key -> key of the open file
   const folded = new Set(); // open items with the files hidden by a second click
   let showOthers = false;
+  let filter = 'mine'; // the screen always starts with the ones you opened
+  const closed = new Set(readClosed()); // repos with the list folded, by name or folder
+
+  function readClosed() {
+    try {
+      const list = JSON.parse(localStorage.getItem(KEYS.closed));
+      return Array.isArray(list) ? list : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function setClosed(id, on) {
+    if (on) closed.add(id);
+    else closed.delete(id);
+    localStorage.setItem(KEYS.closed, JSON.stringify([...closed]));
+  }
+
+  function setFilter(next) {
+    filter = next;
+    listScroll = 0;
+    if (ui.list) ui.list.scrollTop = 0;
+  }
 
   function selection(cwd) {
     const { groups, others } = model(cwd);
@@ -347,11 +371,12 @@ MiniOffice.extension((ext) => {
     else if (prs?.unread.length) note(t('error.unread'), 'git-error');
     if (local?.error) note(t(`git.error.${local.error === 'noGit' ? 'noGit' : 'failed'}`), 'git-error');
     if (waiting) return note(t('loading'));
+    if (prs.repos.length) list.prepend(filterBar(prs));
     const { item: open } = selection(cwd);
     for (const g of groups) list.append(groupBox(g, open));
     if (!groups.length && !prs.error && local) {
       if (!others.length && !local.error) note(t('git.noRepo', { office: officeName(cwd) }));
-      else if (others.length) note(t('empty.prs'));
+      else note(t(`empty.${prs.repos.length ? filter : 'prs'}`));
     }
     if (others.length) {
       const more = button('link git-others', t(showOthers ? 'others.hide' : 'others.show', { n: others.length }), () => {
@@ -366,14 +391,37 @@ MiniOffice.extension((ext) => {
     if (focused) [...list.querySelectorAll('button[data-key]')].find((b) => b.dataset.key === focused)?.focus({ preventScroll: true });
   }
 
+  // Mentions only show when there are some.
+  function filterBar(prs) {
+    const count = (reason) => prsIn(prs).filter((pr) => pr.reasons.includes(reason)).length;
+    const options = ['mine', 'review', 'mentions'].filter((f) => f !== 'mentions' || f === filter || count(f)).map((f) => [f, `${t(`filter.${f}`)} ${count(f)}`]);
+    const bar = segmented(options, filter, (next) => {
+      setFilter(next);
+      paintAll();
+    });
+    bar.classList.add('git-filter');
+    return bar;
+  }
+
   function groupBox(group, open) {
     const box = el('section', 'git-repo');
     const head = el('div', 'git-repo-head');
+    const id = group.dir || group.name;
+    const shut = closed.has(id);
+    const fold = button('git-repo-fold', '', () => {
+      setClosed(id, !shut);
+      paintList();
+    }, t(shut ? 'repo.expand' : 'repo.collapse'));
+    fold.dataset.key = `repo\n${id}`;
+    fold.setAttribute('aria-expanded', String(!shut));
     const name = el('span', 'git-repo-name', group.name);
-    name.title = group.dir || group.name;
-    head.append(name);
+    name.title = id;
+    fold.append(el('span', 'git-chevron', '›'), name);
+    if (group.count) fold.append(el('span', 'git-repo-count', String(group.count)));
+    head.append(fold);
     if (group.url) head.append(button('link', '↗', () => ext.ui.openExternal(`${group.url}/pulls`), t('repo.open')));
     box.append(head);
+    if (shut) return box;
     for (const item of group.items) {
       const on = item.key === open?.key;
       box.append(itemRow(item, on));
@@ -671,21 +719,34 @@ MiniOffice.extension((ext) => {
     );
   }
 
-  ext.view.set({ title: () => t('title'), render });
+  ext.view.set({
+    title: () => t('title'),
+    render,
+    leave: () => setFilter('mine'),
+  });
 
   ext.offices.onChange?.(() => {
     paintBadge();
-    listScroll = 0;
+    setFilter('mine');
     showOthers = false;
     if (ext.view.isOpen()) ext.view.rerender();
   });
 
+  // key: the PR or the repo on this computer to open, with the filter that has it.
   function openScreen(cwd, key) {
+    if (cwd !== currentOffice()) ext.offices.set?.(cwd);
+    setFilter('mine');
     if (key) {
       picked.set(cwd, key);
       folded.delete(key);
+      const repo = (prResults.get(cwd)?.repos || []).find((r) => r.prs.some((pr) => key === `pr\n${pr.url}`) || r.dirs.some((dir) => key === `local\n${dir}`));
+      if (repo) {
+        const pr = repo.prs.find((p) => key === `pr\n${p.url}`);
+        const reasons = pr ? pr.reasons : repo.prs.flatMap((p) => p.reasons);
+        setFilter(['mine', 'review', 'mentions'].find((f) => reasons.includes(f)));
+        setClosed(repo.repo, false);
+      }
     }
-    if (cwd !== currentOffice()) ext.offices.set?.(cwd);
     if (ext.view.isOpen()) ext.view.rerender();
     else ext.view.open();
   }

@@ -80,5 +80,13 @@
   "error.unread": "O GitHub não respondeu sobre alguns repositórios: eles aparecem sem os PRs.",
   "hub.asking": "{n} pedindo sua revisão",
   "git.incomingOnly": "Há novidades no remoto",
-  "git.prNoFiles": "Este PR não muda nenhum arquivo."
+  "git.prNoFiles": "Este PR não muda nenhum arquivo.",
+  "filter.mine": "Meus",
+  "filter.review": "Para revisar",
+  "filter.mentions": "Menções",
+  "empty.mine": "Nenhum PR aberto por você neste escritório.",
+  "empty.review": "Nenhum PR aqui pede sua revisão.",
+  "empty.mentions": "Nenhum PR aqui menciona você.",
+  "repo.collapse": "Recolher",
+  "repo.expand": "Expandir"
 }

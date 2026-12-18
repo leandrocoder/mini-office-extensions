@@ -80,5 +80,13 @@
   "error.unread": "GitHub did not answer about some repos, they are listed without PRs.",
   "hub.asking": "{n} asking your review",
   "git.incomingOnly": "New on the remote",
-  "git.prNoFiles": "This PR changes no files."
+  "git.prNoFiles": "This PR changes no files.",
+  "filter.mine": "Mine",
+  "filter.review": "To review",
+  "filter.mentions": "Mentions",
+  "empty.mine": "No open PR of yours in this office.",
+  "empty.review": "No PR here asks your review.",
+  "empty.mentions": "No PR here mentions you.",
+  "repo.collapse": "Collapse",
+  "repo.expand": "Expand"
 }

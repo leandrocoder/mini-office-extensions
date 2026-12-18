@@ -3,8 +3,9 @@
 The pull requests that are about you in the current office, and the repos they are in, with the diff
 beside the list. It opens from its icon on the activity bar or from the palette (⌘P).
 
-Only the repos with an open PR **opened by you**, **asking your review** or **mentioning you** are on
-the list. The others stay behind a line at the end, **Show the repos without PRs for you**, closed each
+The screen always starts with **Mine**, the open PRs you opened. **To review** has the ones asking your
+review, and **Mentions**, there only when there are some, the ones mentioning you. Only the repos with
+PRs in the picked one are on the list. The repos with none of the three stay behind a line at the end, **Show the repos without PRs for you**, closed each
 time. When GitHub cannot say which repos those are (no `gh`, no login), every repo shows with its
 local part.
 
@@ -13,7 +14,8 @@ inside it (one level down), or the repo the office's folder is inside of.
 
 ## The screen
 
-On the left, each repo has its branch on this computer and its PRs. Picking one opens its files right
+On the left, each repo has its branch on this computer and its PRs; click its name to collapse it (it
+stays that way the next time). Picking one opens its files right
 there, and the diff of the picked file takes the right side. `‹` `›` and the arrow keys go through the
 files. **Side by side** shows before and after in two columns, **One column** shows the usual diff; what
 changed inside a line is stronger. Drag the line between the two sides to change their width.
@@ -22,7 +24,7 @@ changed inside a line is stronger. Drag the line between the two sides to change
 
 Each PR shows why it is there (asks your review, yours, mentions you), the CI (green passing, red
 failing, yellow running), draft, approved or changes requested, who opened it and when it last changed.
-The ones asking your review come first. The files and the diffs come from GitHub, no need to have the
+The files and the diffs come from GitHub, no need to have the
 branch here. GitHub does not send the diff of binary files and of very big ones.
 
 It looks only when you open this screen or the office panel, or come back to the window (each answer is
