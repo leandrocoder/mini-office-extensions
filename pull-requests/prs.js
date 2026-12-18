@@ -1,16 +1,16 @@
 // Git extension, the pull requests part without Electron (tested in test/pull-requests.test.js).
 // Finds the GitHub repos of an office (its folder, or the repos one level inside it when the folder
-// is not a repo) and lists their open PRs with the GitHub CLI (gh).
+// is not a repo), the open PRs in them that are about you, and the files of a PR, all with the
+// GitHub CLI (gh).
 const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
 
-const FIELDS = 'number,title,url,isDraft,headRefName,baseRefName,reviewDecision,statusCheckRollup,author,updatedAt,reviewRequests';
-const FAILED = new Set(['FAILURE', 'ERROR', 'TIMED_OUT', 'CANCELLED', 'ACTION_REQUIRED', 'STARTUP_FAILURE']);
-const PENDING = new Set(['PENDING', 'QUEUED', 'IN_PROGRESS', 'WAITING', 'REQUESTED', 'EXPECTED']);
+const FAILED = new Set(['FAILURE', 'ERROR']);
+const PENDING = new Set(['PENDING', 'EXPECTED']);
 const SKIP_DIRS = new Set(['node_modules', 'vendor', 'dist', 'build']);
 const MAX_SUBREPOS = 30;
-const PR_LIMIT = 100;
+const FILE_PAGES = 100; // files asked per call
 const PARALLEL = 4;
 
 // A folder is a repo when it has .git (a folder, or a file in worktrees and submodules).
@@ -35,33 +35,59 @@ function repoDirs(cwd, { exists = isRepo, readdir = (d) => fs.readdirSync(d, { w
 }
 
 // The PR's checks in one word: fail, pending, pass or none (no checks).
-function checksState(rollup) {
-  const list = Array.isArray(rollup) ? rollup : [];
-  if (!list.length) return 'none';
-  const states = list.map((c) => String(c?.conclusion || c?.state || c?.status || '').toUpperCase());
-  if (states.some((s) => FAILED.has(s))) return 'fail';
-  if (states.some((s) => PENDING.has(s) || !s)) return 'pending';
-  return 'pass';
+function checksState(state) {
+  if (!state) return 'none';
+  return FAILED.has(state) ? 'fail' : PENDING.has(state) ? 'pending' : 'pass';
 }
 
-function summarize(items) {
-  if (!Array.isArray(items)) return [];
-  return items
-    .map((pr) => ({
-      number: pr.number,
-      title: String(pr.title || ''),
-      url: String(pr.url || ''),
-      branch: String(pr.headRefName || ''),
-      base: String(pr.baseRefName || ''),
-      author: String(pr.author?.login || ''),
-      draft: !!pr.isDraft,
-      review: String(pr.reviewDecision || '').toLowerCase() || null, // approved, changes_requested, review_required
-      checks: checksState(pr.statusCheckRollup),
-      updatedAt: String(pr.updatedAt || ''),
-      reviewers: (Array.isArray(pr.reviewRequests) ? pr.reviewRequests : []).map((r) => String(r?.login || r?.name || '')).filter(Boolean),
-    }))
-    .filter((pr) => Number.isInteger(pr.number) && /^https:\/\//.test(pr.url))
-    .sort((a, b) => (b.updatedAt > a.updatedAt ? 1 : b.updatedAt < a.updatedAt ? -1 : b.number - a.number));
+// Why a PR is on the list, the one that asks something of you first. Each is a search on GitHub.
+const REASONS = { review: 'review-requested:@me', mine: 'author:@me', mentions: 'mentions:@me' };
+
+const PR_QUERY = `query(${Object.keys(REASONS).map((r) => `$${r}: String!`).join(', ')}) {
+  ${Object.keys(REASONS).map((r) => `${r}: search(type: ISSUE, first: 50, query: $${r}) { nodes { ...Pr } }`).join('\n  ')}
+}
+fragment Pr on PullRequest {
+  number title url isDraft headRefName headRefOid baseRefName reviewDecision updatedAt
+  author { login }
+  repository { nameWithOwner }
+  commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
+}`;
+
+// The answer of PR_QUERY -> Map of repo -> its PRs, each once with all its reasons: the ones asking
+// your review first, then by the last update.
+function summarize(data) {
+  const prs = new Map(); // url -> pr
+  for (const reason of Object.keys(REASONS)) {
+    for (const pr of data?.[reason]?.nodes || []) {
+      if (!Number.isInteger(pr?.number) || !/^https:\/\//.test(pr.url) || !pr.repository?.nameWithOwner) continue;
+      if (prs.has(pr.url)) {
+        prs.get(pr.url).reasons.push(reason);
+        continue;
+      }
+      prs.set(pr.url, {
+        number: pr.number,
+        title: String(pr.title || ''),
+        url: pr.url,
+        repo: pr.repository.nameWithOwner,
+        branch: String(pr.headRefName || ''),
+        base: String(pr.baseRefName || ''),
+        head: String(pr.headRefOid || ''),
+        author: String(pr.author?.login || ''),
+        draft: !!pr.isDraft,
+        review: String(pr.reviewDecision || '').toLowerCase() || null, // approved, changes_requested, review_required
+        checks: checksState(pr.commits?.nodes?.[0]?.commit?.statusCheckRollup?.state),
+        updatedAt: String(pr.updatedAt || ''),
+        reasons: [reason],
+      });
+    }
+  }
+  const asks = (pr) => Number(pr.reasons.includes('review'));
+  const byRepo = new Map();
+  for (const pr of [...prs.values()].sort((a, b) => asks(b) - asks(a) || b.updatedAt.localeCompare(a.updatedAt) || b.number - a.number)) {
+    if (!byRepo.has(pr.repo)) byRepo.set(pr.repo, []);
+    byRepo.get(pr.repo).push(pr);
+  }
+  return byRepo;
 }
 
 // gh's error in one word, for the screen.
@@ -79,6 +105,7 @@ function ghRunner(env) {
       execFile('gh', args, { cwd, env, timeout: 60000, maxBuffer: 32 * 1024 * 1024 }, (err, out, stderr) => {
         if (err) {
           err.stderr = stderr;
+          err.stdout = out;
           err.kind = errorKind(err);
           return reject(err);
         }
@@ -100,62 +127,74 @@ async function inBatches(items, size, fn) {
   return out;
 }
 
-// What `gh pr list` gets for each filter: the search happens on GitHub, so "mine" only brings yours.
-const FILTER_ARGS = {
-  mine: ['--author', '@me'],
-  review: ['--search', 'review-requested:@me'],
-  all: [],
-};
-const FILTERS = Object.keys(FILTER_ARGS);
+// gh says this when a folder has no repo on GitHub. Any other error (no network) is not an answer.
+const notOnGitHub = (err) => /git remotes?\b|could not resolve to a repository/i.test(`${err?.message || ''}\n${err?.stderr || ''}`);
 
-// The open PRs of one office's repos.
-// gh(args, cwd) -> stdout. repoOf caches folder -> { name, url } | null. login: who you are on
-// GitHub, when already known (asked once otherwise).
-// -> { at, cwd, filter, login, error, repos: [{ repo, url, dirs: [dir], prs, error }] }
-async function collect(cwd, filter, { gh, repoOf = new Map(), login = '', now = Date.now } = {}) {
-  if (!FILTERS.includes(filter)) filter = 'mine';
-  const base = { cwd, filter };
-  if (!login) {
-    try {
-      login = String(await gh(['api', 'user', '--jq', '.login'])).trim();
-    } catch (err) {
-      if (err.kind === 'noGh' || err.kind === 'noAuth') return { ...base, at: now(), login: '', error: err.kind, repos: [] };
+// The repos of one office with open PRs about you: opened by you, asking your review or mentioning you.
+// gh(args, cwd) -> stdout. dirs: the office's repo folders. repoOf caches folder -> { name, url } |
+// null (not on GitHub).
+// -> { at, cwd, error, unread: [dir], repos: [{ repo, url, dirs: [dir], prs }] }
+async function collect(cwd, { gh, dirs = repoDirs(cwd), repoOf = new Map(), now = Date.now } = {}) {
+  const unread = []; // folders gh could not tell the repo of
+  try {
+    await inBatches(dirs, PARALLEL, async (dir) => {
+      if (repoOf.has(dir)) return;
+      try {
+        const info = JSON.parse(await gh(['repo', 'view', '--json', 'nameWithOwner,url'], dir));
+        repoOf.set(dir, info?.nameWithOwner ? { name: info.nameWithOwner, url: String(info.url || '') } : null);
+      } catch (err) {
+        if (err.kind === 'noGh' || err.kind === 'noAuth') throw err;
+        if (notOnGitHub(err)) repoOf.set(dir, null);
+        else unread.push(dir);
+      }
+    });
+
+    const byRepo = new Map();
+    for (const dir of dirs) {
+      const info = repoOf.get(dir);
+      if (!info) continue;
+      const entry = byRepo.get(info.name) || { repo: info.name, url: info.url, dirs: [], prs: [] };
+      entry.dirs.push(dir);
+      byRepo.set(info.name, entry);
     }
+    if (!byRepo.size) return { cwd, at: now(), error: unread.length ? 'failed' : null, unread, repos: [] };
+
+    const where = ['is:pr', 'is:open', ...[...byRepo.keys()].map((name) => `repo:${name}`)].join(' ');
+    const args = ['api', 'graphql', '-f', `query=${PR_QUERY}`];
+    for (const [reason, search] of Object.entries(REASONS)) args.push('-f', `${reason}=${search} ${where}`);
+    let out;
+    try {
+      out = await gh(args);
+    } catch (err) {
+      // gh fails when part of the answer does (an organization that blocks the login): use the rest.
+      if (!/"nodes"/.test(err.stdout || '')) throw err;
+      out = err.stdout;
+    }
+    const found = summarize(JSON.parse(out).data);
+    const repos = [...byRepo.values()].map((entry) => ({ ...entry, prs: found.get(entry.repo) || [] })).filter((entry) => entry.prs.length);
+    repos.sort((a, b) => a.repo.localeCompare(b.repo));
+    return { cwd, at: now(), error: null, unread, repos };
+  } catch (err) {
+    return { cwd, at: now(), error: err.kind || 'failed', unread, repos: [] };
   }
-
-  // Folder -> GitHub repo. A folder whose remote is not on GitHub stays out (null).
-  const dirs = repoDirs(cwd);
-  await inBatches(dirs, PARALLEL, async (dir) => {
-    if (repoOf.has(dir)) return;
-    try {
-      const info = JSON.parse(await gh(['repo', 'view', '--json', 'nameWithOwner,url'], dir));
-      repoOf.set(dir, info?.nameWithOwner ? { name: info.nameWithOwner, url: String(info.url || '') } : null);
-    } catch (err) {
-      if (err.kind === 'noGh') throw err;
-      repoOf.set(dir, null);
-    }
-  });
-
-  const byRepo = new Map();
-  for (const dir of dirs) {
-    const info = repoOf.get(dir);
-    if (!info) continue;
-    const entry = byRepo.get(info.name) || { repo: info.name, url: info.url, dirs: [], prs: [], error: null };
-    entry.dirs.push(dir);
-    byRepo.set(info.name, entry);
-  }
-
-  const repos = [...byRepo.values()];
-  await inBatches(repos, PARALLEL, async (entry) => {
-    try {
-      const args = ['pr', 'list', '-R', entry.repo, '--state', 'open', ...FILTER_ARGS[filter], '--limit', String(PR_LIMIT), '--json', FIELDS];
-      entry.prs = summarize(JSON.parse(await gh(args)));
-    } catch (err) {
-      entry.error = err.kind || 'failed';
-    }
-  });
-  repos.sort((a, b) => a.repo.localeCompare(b.repo));
-  return { ...base, at: now(), login, error: null, repos };
 }
 
-module.exports = { inBatches, collect, FILTERS, summarize, checksState, repoDirs, errorKind, ghRunner, FIELDS };
+const FILE_STATUS = { added: 'added', removed: 'deleted', renamed: 'renamed', copied: 'added' };
+
+// The files of a PR -> [{ path, from, status, added, removed, patch }]. GitHub sends no patch for
+// binary files and very big diffs (null).
+async function prFiles(gh, repo, number) {
+  const list = JSON.parse(await gh(['api', '--paginate', `repos/${repo}/pulls/${number}/files?per_page=${FILE_PAGES}`]));
+  return list.map((f) => ({
+    path: String(f.filename),
+    from: f.status === 'renamed' ? f.previous_filename : undefined,
+    status: FILE_STATUS[f.status] || 'modified',
+    added: f.additions || 0,
+    removed: f.deletions || 0,
+    patch: typeof f.patch === 'string' ? f.patch : null,
+  }));
+}
+
+const isRepoName = (s) => typeof s === 'string' && /^[\w-][\w.-]*\/[\w.-]+$/.test(s) && !/\/\.{1,2}$/.test(s);
+
+module.exports = { inBatches, collect, summarize, checksState, repoDirs, errorKind, ghRunner, prFiles, isRepoName };

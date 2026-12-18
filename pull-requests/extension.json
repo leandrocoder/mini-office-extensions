@@ -5,12 +5,12 @@
     "pt-BR": "Git",
     "es": "Git"
   },
-  "version": "2.0.0",
+  "version": "2.1.0",
   "author": "Mini Office",
   "description": {
-    "en": "Git for the current office: the branch each repo is on, the files on this computer compared with the remote, with the diff of each one, and the open pull requests on GitHub with CI and review status. Also on the office panel. The pull requests use the GitHub CLI (gh).",
-    "pt-BR": "O Git do escritório atual: a branch em que cada repositório está, os arquivos deste computador comparados com o remoto, com o diff de cada um, e os pull requests abertos no GitHub, com o estado do CI e da revisão. Também no painel do escritório. Os pull requests usam o GitHub CLI (gh).",
-    "es": "El Git de la oficina actual: la rama en la que está cada repositorio, los archivos de este ordenador comparados con el remoto, con el diff de cada uno, y los pull requests abiertos en GitHub, con el estado del CI y de la revisión. También en el panel de la oficina. Los pull requests usan el GitHub CLI (gh)."
+    "en": "The open pull requests for you in the current office (yours, asking your review or mentioning you), with their files and diffs side by side, CI and review status, and the branch and local changes of those repos compared with the remote. Also on the office panel. The pull requests use the GitHub CLI (gh).",
+    "pt-BR": "Os pull requests abertos para você no escritório atual (seus, pedindo sua revisão ou mencionando você), com os arquivos e o diff lado a lado, o estado do CI e da revisão, e a branch e as mudanças locais desses repositórios comparadas com o remoto. Também no painel do escritório. Os pull requests usam o GitHub CLI (gh).",
+    "es": "Los pull requests abiertos para ti en la oficina actual (tuyos, que piden tu revisión o te mencionan), con los archivos y el diff lado a lado, el estado del CI y de la revisión, y la rama y los cambios locales de esos repositorios comparados con el remoto. También en el panel de la oficina. Los pull requests usan el GitHub CLI (gh)."
   },
   "main": "main.js",
   "renderer": "renderer.js",

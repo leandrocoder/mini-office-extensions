@@ -135,6 +135,42 @@ function parsePatch(out) {
   return { hunks, binary };
 }
 
+const LOW = /[\uDC00-\uDFFF]/;
+
+// In a block of removed lines followed by added ones, pairs them in order and marks what changed
+// inside each: mark is the [start, end) of the text that is different. Lines with little in common stay whole.
+function markChanges(hunks) {
+  for (const { lines } of hunks) {
+    for (let i = 0; i < lines.length; ) {
+      let del = i;
+      while (lines[del]?.type === '-') del++;
+      let add = del;
+      while (lines[add]?.type === '+') add++;
+      const n = Math.min(del - i, add - del);
+      if (n) {
+        for (let k = 0; k < n; k++) {
+          const a = lines[i + k];
+          const b = lines[del + k];
+          const min = Math.min(a.text.length, b.text.length);
+          let start = 0;
+          while (start < min && a.text[start] === b.text[start]) start++;
+          let end = 0;
+          while (end < min - start && a.text[a.text.length - 1 - end] === b.text[b.text.length - 1 - end]) end++;
+          // Never half of an emoji.
+          if (start && LOW.test(a.text[start] || b.text[start] || '')) start--;
+          if (end && LOW.test(a.text[a.text.length - end])) end--;
+          const same = a.text.slice(0, start).trim().length + (end ? a.text.slice(-end).trim().length : 0);
+          if (same * 3 < Math.max(a.text.trim().length, b.text.trim().length)) continue;
+          a.mark = [start, a.text.length - end];
+          b.mark = [start, b.text.length - end];
+        }
+      }
+      i = Math.max(add, i + 1);
+    }
+  }
+  return hunks;
+}
+
 // Lines of a new file: null when it is binary, too big or not a plain file.
 async function countLines(file) {
   try {
@@ -292,4 +328,4 @@ async function fetchRepo(git, dir) {
   }
 }
 
-module.exports = { gitRunner, officeRepos, officeState, repoState, fileDiff, fetchRepo, parseStatus, parseFiles, parsePatch, errorDetail, PARALLEL };
+module.exports = { gitRunner, officeRepos, officeState, repoState, fileDiff, fetchRepo, parseStatus, parseFiles, parsePatch, markChanges, errorDetail, PARALLEL };

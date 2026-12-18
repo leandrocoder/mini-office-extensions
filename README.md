@@ -12,7 +12,7 @@ come back until you install it again (**Install from a git repo** > **See the of
 | [Code](code/) | A code editor for the office: every file in a tree on the side bar, tabs, the language's colors, search in every file (⇧⌘F) and ⌘S to save. Markdown opens rendered, with links you can follow. Suggestions while you type, and the files on the phone too. |
 | [Draw](draw/) | Excalidraw with as many drawings as you want per office, saved on the computer. |
 | [Employee of the month](employee-of-the-month/) | A monthly ranking per office with a podium, and a crown for each leader. |
-| [Git](pull-requests/) | The branch each repo of the office is on, the files on this computer compared with the remote, with their diffs, and the open PRs on GitHub with CI and review status. |
+| [Git](pull-requests/) | The open PRs for you (yours, asking your review, mentioning you) with the diff beside the list, CI and review status, and the branch and local changes of their repos compared with the remote. |
 | [Notes](notes/) | Notes per office, rendered as Markdown. Agents use `read_notes` and `edit_notes`. |
 | [Open project](open-project/) | Buttons on the top bar that open the current office's folder in VS Code or in the Finder/Explorer. |
 | [Office map](office-map/) | All offices in a 3D world you can turn around, with the employees in 3D, live. |

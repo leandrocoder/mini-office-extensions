@@ -4,7 +4,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const { gitRunner, officeRepos, officeState, repoState, fileDiff, fetchRepo, parsePatch, errorDetail } = require('../pull-requests/git');
+const { gitRunner, officeRepos, officeState, repoState, fileDiff, fetchRepo, parsePatch, markChanges, errorDetail } = require('../pull-requests/git');
 
 const env = { ...process.env, GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@t' };
 const git = gitRunner(env);
@@ -199,4 +199,12 @@ test('a fetch that fails says why, without the password', async () => {
 test('parsePatch keeps lines that look like headers', () => {
   const p = parsePatch('diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1,2 +1,2 @@ fn\n--- old\n+++ new\n @@ -1 +1 @@\n');
   assert.deepEqual(p.hunks[0].lines.map((l) => l.type + l.text), ['--- old', '+++ new', ' @@ -1 +1 @@']);
+});
+
+test('marks what changed inside a removed line and the added one beside it', () => {
+  const marks = (patch) => markChanges(parsePatch(`@@ -1 +1 @@\n${patch}`).hunks)[0].lines.map((l) => l.mark && l.text.slice(...l.mark));
+  assert.deepEqual(marks('-total(items)\n+total(items, off)'), ['', ', off']);
+  assert.deepEqual(marks('-abc\n+xyz'), [undefined, undefined]); // nothing in common
+  assert.deepEqual(marks('-total(a)\n+total(b)\n+more'), ['a', 'b', undefined]); // the extra line has no pair
+  assert.deepEqual(marks('-hello 😀 world\n+hello 😁 world'), ['😀', '😁']);
 });
