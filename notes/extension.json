@@ -1,7 +1,7 @@
 {
   "id": "notes",
   "name": "Notes",
-  "version": "1.3.2",
+  "version": "1.3.3",
   "author": "Mini Office",
   "description": {
     "en": "A list of notes per office, each one with who wrote it: you or an agent. Markdown editor with ⌘S to save, filter by author, and the agents read and write notes with the read_notes and edit_notes tools, limited by the access you pick. The notes are on the phone too.",

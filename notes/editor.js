@@ -77,7 +77,8 @@ window.MiniOfficeNotesEditor = {
         '.cm-scroller': { fontFamily: "'SF Mono', Menlo, Consolas, monospace", lineHeight: '1.55' },
         '.cm-content': { caretColor: 'var(--syn-text, #e6e8ec)' },
         '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--syn-text, #e6e8ec)' },
-        '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection': { backgroundColor: 'var(--syn-selection, #3a4a6b)' },
+        // The whole path, as in CodeMirror's own rule: a shorter one loses to its fixed dark gray.
+        '&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection': { backgroundColor: 'var(--syn-selection, #3a4a6b)' },
         '.cm-activeLine': { backgroundColor: 'color-mix(in srgb, var(--text, #d8dae0) 3%, transparent)' },
         '.cm-gutters': { backgroundColor: 'var(--bg)', color: 'var(--syn-muted, #5c616d)', border: 'none' },
         '.cm-activeLineGutter': { backgroundColor: 'transparent', color: 'var(--syn-text, #c9ccd4)' },
