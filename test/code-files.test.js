@@ -4,7 +4,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const { scanOffice, listDir, readFile, writeFile, readImage, pickReadme, createEntry, renameEntry, duplicateFile, trashEntry } = require('../code/files');
+const { scanOffice, listDir, readFile, writeFile, readImage, pickReadme, createEntry, renameEntry, moveEntry, duplicateFile, trashEntry } = require('../code/files');
 
 function tmp() {
   return fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'code-ext-')));
@@ -172,4 +172,24 @@ test('trash: the link and not its target, never the office folder or outside', a
     assert.deepEqual(await duplicateFile(root, 'out/secret.txt'), { error: 'notFound' });
   }
   assert.deepEqual(await trashEntry(root, 'src', async () => Promise.reject(new Error('no trash'))), { error: 'failed' });
+});
+
+test('move: in and out of folders, never over something, into itself or outside', async () => {
+  const root = tmp();
+  write(root, 'src/a.js', 'a');
+  write(root, 'src/deep/b.js', 'b');
+  write(root, 'a.js', 'other');
+  fs.mkdirSync(path.join(root, 'src2'));
+  assert.deepEqual(await moveEntry(root, 'src/a.js', ''), { error: 'exists' });
+  assert.equal(fs.readFileSync(path.join(root, 'a.js'), 'utf8'), 'other');
+  assert.deepEqual(await moveEntry(root, 'src/a.js', 'src/deep'), { rel: 'src/deep/a.js' });
+  assert.deepEqual(await moveEntry(root, 'src/deep', ''), { rel: 'deep' });
+  assert.deepEqual(fs.readdirSync(path.join(root, 'deep')), ['a.js', 'b.js']);
+  fs.mkdirSync(path.join(root, 'src/x'));
+  assert.deepEqual(await moveEntry(root, 'src', 'src/x'), { error: 'intoItself' });
+  assert.deepEqual(await moveEntry(root, 'src', 'src'), { error: 'intoItself' });
+  assert.deepEqual(await moveEntry(root, 'src', 'src2'), { rel: 'src2/src' }); // a name that only starts the same
+  for (const [rel, dir] of [['', 'deep'], ['gone', ''], ['a.js', '..'], ['a.js', 'gone'], ['a.js', 'deep/b.js'], ['../x', '']]) {
+    assert.deepEqual(await moveEntry(root, rel, dir), { error: 'notFound' });
+  }
 });

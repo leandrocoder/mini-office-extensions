@@ -1208,6 +1208,8 @@
     function resetOffice() {
       shown++;
       closeMenu();
+      clearTimeout(unfoldTimer);
+      dragged = null;
       naming = null;
       dropSearch();
       tabs = [];
@@ -1357,6 +1359,7 @@
       // Outside the rows, the menu is the office folder's.
       list.addEventListener('contextmenu', (e) => openMenu(e, null));
       head.addEventListener('contextmenu', (e) => openMenu(e, null));
+      dropsOn(list);
       drawDir(list, '', 0);
       side.append(list);
       if (naming) focusNaming();
@@ -1397,6 +1400,7 @@
         const row = treeRow(button(cls, '', () => (item.dir ? toggleDir(path) : navigate(path))), depth);
         row.title = path;
         row.addEventListener('contextmenu', (e) => openMenu(e, { ...item, path }, row));
+        row.draggable = true;
         row.setAttribute('role', 'treeitem');
         row.setAttribute('aria-level', depth + 1);
         if (item.dir) {
@@ -1519,7 +1523,7 @@
     }
 
     function changeFailed(error, file) {
-      const key = { exists: 'menu.exists', badName: 'menu.badName', trash: 'menu.trashFailed', notFound: 'notFound', readOnly: 'menu.readOnly' }[error] || 'menu.failed';
+      const key = { exists: 'menu.exists', badName: 'menu.badName', trash: 'menu.trashFailed', intoItself: 'move.intoItself', notFound: 'notFound', readOnly: 'menu.readOnly' }[error] || 'menu.failed';
       toast(t(key, { file }), 'error');
     }
 
@@ -1681,6 +1685,102 @@
       } else drawTabs();
       saveSession();
       loadDir(dirOf(rel), true);
+    }
+
+    // ---------- Dragging in the tree ----------
+    // A row dropped on a folder goes into it; on a file, next to it; on the empty space, to the
+    // office's folder. The tree can be drawn again in the middle of it (a folder unfolds), so the
+    // events are the list's, and dragend may never come: the type tells our own drags.
+
+    const DRAG_TYPE = 'application/x-mini-office-code';
+    const UNFOLD_WAIT = 700; // over a closed folder
+    let dragged = null; // rel of what is being dragged
+    let unfoldTimer = null;
+
+    function dropsOn(list) {
+      list.addEventListener('dragstart', (e) => {
+        const row = e.target.closest?.('.cd-row');
+        if (!row) return;
+        closeMenu();
+        dragged = row.title;
+        e.dataTransfer.setData(DRAG_TYPE, dragged);
+        e.dataTransfer.effectAllowed = 'move';
+      });
+      list.addEventListener('dragover', (e) => {
+        if (!ourDrag(e)) return;
+        const row = e.target.closest?.('.cd-row');
+        const dir = folderUnder(row);
+        const ok = dir !== dirOf(dragged) && !isIn(dir, dragged);
+        markDrop(list, ok ? dir : null);
+        waitUnfold(row);
+        if (!ok) return;
+        e.preventDefault(); // it can drop here
+        e.dataTransfer.dropEffect = 'move';
+      });
+      list.addEventListener('dragleave', (e) => {
+        if (!list.contains(e.relatedTarget)) endHover(list);
+      });
+      list.addEventListener('dragend', () => {
+        endHover(list);
+        dragged = null;
+      });
+      list.addEventListener('drop', (e) => {
+        if (!ourDrag(e)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const from = dragged;
+        const dir = folderUnder(e.target.closest?.('.cd-row'));
+        endHover(list);
+        dragged = null;
+        if (dir !== dirOf(from) && !isIn(dir, from)) moveTo(from, dir);
+      });
+    }
+
+    const ourDrag = (e) => dragged != null && e.dataTransfer.types.includes(DRAG_TYPE);
+    const isFolderRow = (row) => row.hasAttribute('aria-expanded');
+    const folderUnder = (row) => (!row ? '' : isFolderRow(row) ? row.title : dirOf(row.title));
+
+    // Marks the folder it would go to, with everything in it.
+    function markDrop(list, dir) {
+      list.classList.toggle('cd-drop', dir === '');
+      for (const r of list.querySelectorAll('.cd-row')) r.classList.toggle('cd-drop', !!dir && isIn(r.title, dir));
+    }
+
+    function waitUnfold(row) {
+      const rel = row && isFolderRow(row) && !open.has(row.title) && row.title !== dragged ? row.title : null;
+      if (waitUnfold.rel === rel) return;
+      clearTimeout(unfoldTimer);
+      waitUnfold.rel = rel;
+      if (rel == null) return;
+      unfoldTimer = setTimeout(() => {
+        waitUnfold.rel = null;
+        if (!body || open.has(rel)) return;
+        open.add(rel);
+        ext.side.rerender();
+      }, UNFOLD_WAIT);
+    }
+
+    function endHover(list) {
+      clearTimeout(unfoldTimer);
+      waitUnfold.rel = null;
+      markDrop(list, null);
+    }
+
+    async function moveTo(from, dir, undo = false) {
+      const id = shown;
+      const name = baseName(from);
+      const got = await ext.invoke('move', cwd, from, dir).catch(() => ({ error: 'failed' }));
+      if (id !== shown || !body) return;
+      if (got.error) return changeFailed(got.error, name);
+      await movedInTree(from, got.rel);
+      await Promise.all([loadDir(dirOf(from), true), loadDir(dir, true)]);
+      if (undo || id !== shown || !body || typeof ext.ui.toast !== 'function') return;
+      ext.ui.toast({
+        text: t('move.done', { file: name, folder: dir || officeName(cwd) }),
+        tone: 'ok',
+        // Only while this office is on the screen: the paths are of this one.
+        actions: [{ label: t('move.undo'), run: () => id === shown && body && moveTo(got.rel, dirOf(from), true) }],
+      });
     }
 
     // ---------- Search in every file ----------

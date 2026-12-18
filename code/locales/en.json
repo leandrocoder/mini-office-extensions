@@ -101,5 +101,8 @@
   "menu.exists": "There is already something called \"{file}\" here.",
   "menu.badName": "\"{file}\" cannot be used as a name.",
   "menu.readOnly": "No permission to change \"{file}\".",
-  "menu.failed": "Could not change \"{file}\"."
+  "menu.failed": "Could not change \"{file}\".",
+  "move.done": "\"{file}\" moved to {folder}",
+  "move.undo": "Undo",
+  "move.intoItself": "\"{file}\" cannot go inside itself."
 }

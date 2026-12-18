@@ -693,6 +693,11 @@ button.cd-crumb:hover {
   outline: 1px solid var(--accent, #0078d4);
 }
 
+/* Where what is being dragged would go. */
+.cd-drop {
+  background: color-mix(in srgb, var(--accent, #0078d4) 16%, transparent);
+}
+
 /* Room under the rows for the office folder's menu. */
 .cd-side > .cd-tree {
   min-height: calc(100% - 24px);

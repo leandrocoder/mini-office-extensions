@@ -28,6 +28,10 @@ New names are typed in the tree: `Enter` takes the name, Esc drops it. Nothing i
 that is taken gives an error. Open tabs follow a file or folder you rename, with their unsaved text.
 What you delete goes to the system's trash, and it asks first.
 
+Drag a file or folder to move it: on a folder it goes inside, on a file it goes next to that file, and
+on the empty space it goes to the office's folder. A closed folder opens when you wait over it. The
+message that says it moved has **Undo**. Links and imports in other files are not changed.
+
 ## Editing
 
 - A file opens in a tab. Tabs with changes not saved have a dot; closing one asks first.

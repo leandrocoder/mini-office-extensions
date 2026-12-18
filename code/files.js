@@ -258,6 +258,23 @@ async function renameEntry(root, rel, name) {
   }
 }
 
+// Moves a file or folder, with its name, into the folder dirRel ('' is the office's).
+async function moveEntry(root, rel, dirRel) {
+  const at = await entryAt(root, rel);
+  const to = await inside(root, dirRel);
+  if (!at || !to || !(await fs.promises.stat(to.full)).isDirectory()) return { error: 'notFound' };
+  if (at.stat.isDirectory() && (to.full === at.full || to.full.startsWith(at.full + path.sep))) return { error: 'intoItself' };
+  const name = path.basename(at.full);
+  const full = path.join(to.full, name);
+  if (await fs.promises.lstat(full).catch(() => null)) return { error: 'exists' };
+  try {
+    await fs.promises.rename(at.full, full);
+    return { rel: to.rel ? `${to.rel}/${name}` : name };
+  } catch (err) {
+    return changeError(err);
+  }
+}
+
 // A copy of a file next to it: "cart.js" -> "cart copy.js", "cart copy 2.js"...
 async function duplicateFile(root, rel) {
   const at = await entryAt(root, rel);
@@ -289,4 +306,4 @@ async function trashEntry(root, rel, trash) {
   }
 }
 
-module.exports = { createEntry, renameEntry, duplicateFile, trashEntry, scanOffice, findRepos, listDir, readFile, writeFile, readImage, inside, pickReadme, SKIP, HIDDEN, IMAGES, TEXT_MAX, toPosix };
+module.exports = { createEntry, renameEntry, moveEntry, duplicateFile, trashEntry, scanOffice, findRepos, listDir, readFile, writeFile, readImage, inside, pickReadme, SKIP, HIDDEN, IMAGES, TEXT_MAX, toPosix };

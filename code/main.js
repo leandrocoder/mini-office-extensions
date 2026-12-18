@@ -3,7 +3,7 @@
 // office the app knows.
 
 const { shell } = require('electron');
-const { scanOffice, listDir, readFile, writeFile, readImage, inside, createEntry, renameEntry, duplicateFile, trashEntry } = require('./files');
+const { scanOffice, listDir, readFile, writeFile, readImage, inside, createEntry, renameEntry, moveEntry, duplicateFile, trashEntry } = require('./files');
 const { searchOffice, stopSearch, stopSearches } = require('./search');
 const fs = require('fs');
 const path = require('path');
@@ -71,9 +71,10 @@ module.exports = {
     ctx.handle('search', (cwd, query, { key, unsaved } = {}) => searchOffice(office(cwd), query, { key: String(key || ''), unsaved: unsaved || {} }));
     ctx.handle('stopSearch', (key) => stopSearch(String(key || '')));
     ctx.handle('write', (cwd, rel, text, opts) => writeFile(office(cwd), rel, text, opts));
-    // The tree's menu.
+    // The tree's menu and what is dragged in it.
     ctx.handle('create', (cwd, dir, name, isDir) => createEntry(office(cwd), dir, name, !!isDir));
     ctx.handle('rename', (cwd, rel, name) => renameEntry(office(cwd), rel, name));
+    ctx.handle('move', (cwd, rel, dir) => moveEntry(office(cwd), rel, dir));
     ctx.handle('duplicate', (cwd, rel) => duplicateFile(office(cwd), rel));
     ctx.handle('trash', (cwd, rel) => trashEntry(office(cwd), rel, (full) => shell.trashItem(full)));
     ctx.handle('image', (cwd, rel) => readImage(office(cwd), rel));
