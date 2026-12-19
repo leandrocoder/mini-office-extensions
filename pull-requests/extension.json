@@ -5,7 +5,7 @@
     "pt-BR": "Git",
     "es": "Git"
   },
-  "version": "2.2.0",
+  "version": "2.2.1",
   "author": "Mini Office",
   "description": {
     "en": "The open pull requests for you in the current office (yours, asking your review or mentioning you), with their files and diffs side by side, CI and review status, and the branch and local changes of those repos compared with the remote. Also on the office panel. The pull requests use the GitHub CLI (gh).",

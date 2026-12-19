@@ -375,7 +375,7 @@ MiniOffice.extension((ext) => {
     const { item: open } = selection(cwd);
     for (const g of groups) list.append(groupBox(g, open));
     if (!groups.length && !prs.error && local) {
-      if (!others.length && !local.error) note(t('git.noRepo', { office: officeName(cwd) }));
+      if (!local.repos.length && !local.error && !prs.repos.length) note(t('git.noRepo', { office: officeName(cwd) }));
       else note(t(`empty.${prs.repos.length ? filter : 'prs'}`));
     }
     if (others.length) {
