@@ -65,6 +65,7 @@
 .om-title,
 .om-legend,
 .om-card,
+.om-look,
 .om-btn {
   background: var(--om-panel);
   border: 1px solid var(--om-line);
@@ -161,6 +162,69 @@
   user-select: text;
 }
 
+/* The look of a room, in the card's place. */
+.om-look {
+  position: absolute;
+  right: 10px;
+  top: 54px;
+  width: 270px;
+  max-height: calc(100% - 64px);
+  overflow-y: auto;
+  border-radius: 12px;
+  padding: 14px;
+  box-shadow: 0 10px 30px rgb(0 0 0 / calc(0.35 * var(--shade, 1)));
+}
+
+.om-look-office {
+  width: 100%;
+  margin: 10px 0 2px;
+  padding: 5px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--om-line);
+  background: var(--raised, #2a3042);
+  color: var(--text);
+  font: inherit;
+}
+
+.om-look .om-sub {
+  margin: 10px 0 5px;
+}
+
+.om-look p.hint {
+  margin: 12px 0 0;
+  font-size: 11px;
+}
+
+.om-look p.om-look-error {
+  color: var(--danger, #f87171);
+}
+
+.om-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.om-swatch {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 6px;
+  border: 1px solid rgb(0 0 0 / 0.35);
+  outline-offset: 2px;
+}
+
+.om-swatch.auto {
+  background: var(--hover, #2a3042);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.om-swatch[aria-checked='true'] {
+  outline: 2px solid var(--accent);
+}
+
 .om-card-close {
   position: absolute;
   top: 6px;
@@ -230,7 +294,7 @@
 }
 
 
-/* Approve without opening the conversation (same look as the office panel). */
+/* Approve without opening the conversation. */
 .om-stuck[hidden],
 .om-approve[hidden],
 .om-answer-msg[hidden] {

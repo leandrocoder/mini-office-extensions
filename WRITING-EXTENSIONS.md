@@ -142,7 +142,7 @@ module.exports = {
   (starts it if it is out) and resolves when it finishes with `{ output }` (its last message) or
   `{ error, output }` (`noAgent`, `busy`, `waiting`, `stopped`, `cancelled`, `folderMissing`,
   `notReady`, `left`). Aborting the signal stops waiting; the agent keeps working.
-- `offices.list()`, `offices.get(cwd)`, `offices.open(cwd)` (opens the office panel): `{ cwd, name, description }`.
+- `offices.list()`, `offices.get(cwd)`, `offices.open(cwd)` (goes to that office): `{ cwd, name, description }`.
 - `shell.run(cwd, command, { env, signal, timeoutMs })`: runs the command with the login shell in
   `cwd` and resolves `{ code, output }` (stdout and stderr together). Aborting the signal kills it
   and everything it started. Default timeout is 30 minutes.
@@ -296,7 +296,7 @@ activity bar, the thin bar on the left edge of the window (like VS Code). Clicki
 screen in the center with the whole width (the conversation shows only with Employees selected);
 × or Esc closes it and goes back to the employees and the conversation (clicking the icon again
 changes nothing). A screen without its own side bar hides the side bar while it is open. Only one
-screen is in the center at a time: opening the office panel or the map closes it, and the other way
+screen is in the center at a time: opening the map closes it, and the other way
 around. The screen that was open when the app closed opens again on the next launch.
 
 An extension can also have its own side bar with `side.set`: while its screen is open, the app's side
@@ -337,11 +337,12 @@ and a `side-item-label` and `side-item-count` inside.
   busy, state, disabled, danger }` or `{ separator: true }`; `avatar` is an image URL or a list of
   them (stacked), `hint` shows on the right. Call
   `agentBar.refresh()` when what you return changes; an open menu updates with it.
-- `offices.list()`, `offices.get(cwd)`: `{ cwd, name, look }` (`look` is the room picked in the
-  office form). `offices.setRoomAction(fn)`: clicking the room on the office panel calls `fn(cwd)`
-  (the office map opens there); it comes with the screen. Without it the room is only a picture.
+- `offices.list()`, `offices.get(cwd)`: `{ cwd, name, look }`. `look` is the office's room,
+  `{ wall, floor, sofa }`: indexes of `art.room.palette`, a missing one is automatic.
+  `offices.setLook(cwd, look)` saves it (newer apps). `offices.open(cwd)` goes to that office.
+  `offices.setRoomAction(fn)` does nothing in newer apps: it was for the office panel, now gone.
 - `offices.current()`: the office picked on the top bar, for the whole window (the employees list,
-  the office panel and the screens follow it). `offices.onChange(fn)`: `fn(cwd)` when another one
+  the first tab of Settings and the screens follow it). `offices.onChange(fn)`: `fn(cwd)` when another one
   is picked; render your screen again for it. `offices.set(cwd)` picks one without moving the
   window, for example when a search hit of another office opens your screen. A screen that shows
   one office should use these instead of a side bar with the offices; check
@@ -352,7 +353,7 @@ and a `side-item-label` and `side-item-count` inside.
   a permission. `agents.active()` is the agent whose conversation is open (or null);
   `agents.open(id)` opens the conversation. `agents.answer(id, allow)` answers a permission request
   (resolves to an error text or null). `agents.onChange(fn)`: something about the agents changed.
-- `art.room`: the app's pixel-art office room (the same the office panel draws): `preview(canvas,
+- `art.room`: the app's pixel-art office room (the office map draws with it): `preview(canvas,
   key, idx, look)`, `themeFor(idx, look)`, `palette`, and the drawing pieces (`drawRoom`,
   `drawDesk`, `drawChairBack`, `drawChairSeat`, `drawPlant`, `skyColor`, `px`, `T`, `ROOM_W`,
   `DESKS_PER_ROW`). `art.avatar`: the pixel avatars of the employees (`normalizeAppearance`,
@@ -360,13 +361,12 @@ and a `side-item-label` and `side-item-count` inside.
 - `offices.keep(cwds, { label, open })`: offices the side list keeps even without agents (Tasks
   keeps the ones with open cards, Notes the ones with notes). In an empty office the list shows
   `label`, a link that calls `open(cwd)`, one per extension. Call it again with the new list when it changes.
-- `hub.tile(fn)`, `hub.section(fn)`, `hub.score(fn)`, `hub.refresh()`: parts of the office panel.
-  `fn(cwd)` returns null to show nothing there. A tile is `{ icon, value, label, sub, open }`; a
-  section is a node for the overview (use `ui.section`); `score(cwd, agentId, month)` returns how
-  many tasks the agent finished that month ('YYYY-MM'), 10 points each in the ranking. Call
-  `hub.refresh()` when what they return changes. To read the points: `hub.scoreOf(cwd, agentId,
-  month)` (the sum of every extension's score) and `hub.hasScores()`. `hub.onRefresh(fn)`: told when
-  an extension called `hub.refresh()`.
+- `hub.score(fn)`: `fn(cwd, agentId, month)` returns how many tasks the agent finished that month
+  ('YYYY-MM'), 10 points each in the ranking. Call `hub.refresh()` when it changes. To read the
+  points: `hub.scoreOf(cwd, agentId, month)` (the sum of every extension's score) and
+  `hub.hasScores()`. `hub.onRefresh(fn)`: told when an extension called `hub.refresh()`.
+  `hub.tile(fn)` and `hub.section(fn)` put parts on the office panel of older apps; newer ones have
+  no panel, and the calls do nothing.
 - `clock.workedInMonth(agentId, month?)`: milliseconds the agent worked in the month, from the app's
   time clock (it keeps 70 days).
 - `agentMarks.add((agent) => ({ text, title }) | null)`: a mark after the agent's name in the side

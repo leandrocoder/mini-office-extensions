@@ -5,11 +5,9 @@
 //
 // The rooms are low-poly 3D (three.js, in vendor/) and the camera turns around them; the people
 // are 3D versions of the app's avatars (avatars/), dressed with each employee's look. The room
-// colors and the back wall art come from the app (ext.art.room), the same the office panel and the
-// office form use.
+// colors and the back wall art come from the app (ext.art.room).
 //
-// Its icon on the activity bar opens the map on its own screen; the office panel's room and the
-// palette (⌘P) open it too.
+// Its icon on the activity bar opens the map on its own screen, and so does the palette (⌘P).
 const SCRIPT_SRC = document.currentScript?.src || '';
 
 MiniOffice.extension((ext) => {
@@ -1439,7 +1437,7 @@ MiniOffice.extension((ext) => {
       );
       el.root.addEventListener('keydown', (e) => {
         if (e.target.closest('button') && (e.key === 'Enter' || e.key === ' ')) return;
-        if (e.metaKey || e.ctrlKey || e.altKey) return;
+        if (e.metaKey || e.ctrlKey || e.altKey || e.target.closest('.om-look')) return;
         const key = e.key.toLowerCase();
         if (key === '0') goAll();
         else if (key === '+' || key === '=') zoomBy(1.5);
@@ -1456,6 +1454,7 @@ MiniOffice.extension((ext) => {
     function select(p) {
       selected = p;
       needDraw = true;
+      if (p) opts.onSelect?.(); // the card takes the place of the look panel
       if (!p) {
         el.card.hidden = true;
         follow = null;
@@ -1673,7 +1672,7 @@ MiniOffice.extension((ext) => {
       return true;
     }
 
-    return { init, open, close, focusPerson, refresh, relabel, escape, isOpen: () => isOpen };
+    return { init, open, close, focusPerson, refresh, relabel, escape, unselect: () => select(null), isOpen: () => isOpen };
   })();
 
   // ---------- three.js ----------
@@ -1745,8 +1744,10 @@ MiniOffice.extension((ext) => {
       <canvas class="om-canvas" tabindex="0"></canvas>
       <div class="om-bar">
         <span class="om-spacer"></span>
+        <button class="om-btn om-look-btn" type="button" aria-expanded="false" hidden></button>
         <button class="om-btn om-fit" type="button"></button>
       </div>
+      <div class="om-look" role="group" hidden></div>
       <p class="om-none hint" hidden></p>
       <div class="om-legend"></div>
       <div class="om-card" hidden>
@@ -1788,12 +1789,123 @@ MiniOffice.extension((ext) => {
     return root;
   }
 
+  // ---------- The look of a room (walls, floor and sofa) ----------
+  // A panel on the map: each click is saved in the app and the room changes right there.
+  // Without setLook (an older app) there is no button: the look is in that app's office form.
+  let lookPanel = null; // { close, isOpen } of the screen that is open
+
+  function bindLook(root) {
+    const btn = root.querySelector('.om-look-btn');
+    const panel = root.querySelector('.om-look');
+    btn.hidden = typeof ext.offices.setLook !== 'function';
+    btn.textContent = t('look.button');
+    panel.setAttribute('aria-label', t('look.title'));
+    const node = (tag, className, text) => Object.assign(document.createElement(tag), { className, textContent: text || '' });
+    const { walls, floors, sofas } = ext.art.room.palette;
+    const parts = [
+      ['wall', walls.map((w) => `linear-gradient(${w.wall} 55%, ${w.trim} 55%)`)],
+      ['floor', floors.map((f) => `repeating-linear-gradient(${f.style === 'tile' ? '45deg' : '0deg'}, ${f.fa} 0 5px, ${f.fb} 5px 10px)`)],
+      ['sofa', sofas],
+    ];
+    let cwd = null;
+    let look = {};
+
+    const choose = (key) => {
+      cwd = key;
+      look = { ...(ext.offices.get(key)?.look || {}) };
+      Engine.open(key); // the camera goes to the room
+    };
+    const save = async (part, value) => {
+      if (value === null) delete look[part];
+      else look[part] = value;
+      for (const b of panel.querySelectorAll(`[data-part="${part}"] button`)) b.setAttribute('aria-checked', String(b.dataset.value === String(value ?? '')));
+      const message = panel.querySelector('.om-look-error');
+      try {
+        await ext.offices.setLook(cwd, { ...look });
+        message.hidden = true;
+      } catch (err) {
+        console.warn('[office-map] look', err);
+        message.hidden = false;
+      }
+    };
+
+    function paint(rooms) {
+      const close = node('button', 'om-card-close', '×');
+      close.type = 'button';
+      close.setAttribute('aria-label', t('map.closeCard'));
+      close.addEventListener('click', hide);
+      const select = node('select', 'om-look-office');
+      select.setAttribute('aria-label', t('look.office'));
+      select.append(...rooms.map((r) => new Option(r.name, r.key)));
+      select.value = cwd;
+      select.addEventListener('change', () => {
+        choose(select.value);
+        paint(rooms);
+        panel.querySelector('.om-look-office').focus();
+      });
+      const rows = parts.flatMap(([part, colors]) => {
+        const label = t(`look.${part}`);
+        const box = node('div', 'om-swatches');
+        box.dataset.part = part;
+        box.setAttribute('role', 'radiogroup');
+        box.setAttribute('aria-label', label);
+        const swatch = (value, background) => {
+          const b = node('button', value === null ? 'om-swatch auto' : 'om-swatch', value === null ? 'A' : '');
+          b.type = 'button';
+          b.dataset.value = value ?? '';
+          b.setAttribute('role', 'radio');
+          b.setAttribute('aria-checked', String((look[part] ?? null) === value));
+          b.setAttribute('aria-label', value === null ? t('look.auto') : `${label} ${value + 1}`);
+          if (value === null) b.title = t('look.auto');
+          else b.style.background = background;
+          b.addEventListener('click', () => save(part, value));
+          return b;
+        };
+        box.append(swatch(null), ...colors.map((c, i) => swatch(i, c)));
+        return [node('div', 'om-sub', label), box];
+      });
+      const error = node('p', 'om-look-error hint', t('look.error'));
+      error.hidden = true;
+      panel.replaceChildren(close, node('h3', 'om-name', t('look.title')), select, ...rows, node('p', 'hint', t('look.hint')), error);
+    }
+
+    function show() {
+      const rooms = getRooms().filter((r) => r.agents.length);
+      if (!Engine.isOpen() || !rooms.length) return;
+      Engine.unselect();
+      const current = ext.offices.current?.();
+      choose(rooms.some((r) => r.key === current) ? current : rooms[0].key);
+      paint(rooms);
+      panel.hidden = false;
+      btn.classList.add('on');
+      btn.setAttribute('aria-expanded', 'true');
+      panel.querySelector('.om-look-office').focus();
+    }
+    function hide() {
+      if (panel.hidden) return;
+      panel.hidden = true;
+      btn.classList.remove('on');
+      btn.setAttribute('aria-expanded', 'false');
+      root.querySelector('.om-canvas').focus();
+    }
+    btn.addEventListener('click', () => (panel.hidden ? show() : hide()));
+    lookPanel = { close: hide, isOpen: () => !panel.hidden };
+  }
+
+  // Esc closes the look panel first, then the employee's card, then the map.
+  function escape() {
+    if (!lookPanel?.isOpen()) return Engine.escape();
+    lookPanel.close();
+    return true;
+  }
+
   ext.view.set({
     title: () => ext.t('map.title'),
     render(body) {
       Engine.close(); // a repaint (language) builds the screen again
       const root = markup();
       body.append(root);
+      bindLook(root);
       const id = ++shown;
       const load = async () => {
         const THREE = await loadThree();
@@ -1813,6 +1925,7 @@ MiniOffice.extension((ext) => {
             getRooms,
             onOpen: (agentId) => ext.agents.open(agentId), // the conversation takes the main stage
             onAnswer: (agentId, allow) => ext.agents.answer(agentId, allow),
+            onSelect: () => lookPanel?.close(),
           });
           requestAnimationFrame(() => {
             if (id !== shown || !root.isConnected) return;
@@ -1829,15 +1942,16 @@ MiniOffice.extension((ext) => {
       );
     },
     keep: () => Engine.isOpen(), // the map draws itself; app changes go through refresh()
-    escape: () => Engine.escape(),
+    escape,
     leave() {
       shown++;
+      lookPanel = null;
       Engine.close();
       unloadThree();
     },
   });
 
-  // Opens the map, centered on an office if given (the office panel's room).
+  // Opens the map, centered on an office if given.
   function openMap(cwd) {
     if (ext.view.isOpen()) {
       if (cwd) {
@@ -1850,7 +1964,7 @@ MiniOffice.extension((ext) => {
     ext.view.open();
   }
 
-  ext.offices.setRoomAction(openMap);
+  ext.offices.setRoomAction?.(openMap); // older apps: the room on their office panel opens the map
   ext.palette.add(() => [{ icon: '🗺', label: ext.t('palette.map'), run: () => (ext.view.isOpen() ? ext.view.close() : openMap()) }]);
   ext.agents.onChange(() => Engine.refresh());
 

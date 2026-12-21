@@ -28,5 +28,14 @@
   "map.doing.stretching": "Se espreguiçando",
   "map.doing.leaving": "Saindo do escritório",
   "map.doing.arriving": "Chegando no escritório",
-  "palette.map": "Mapa dos escritórios"
+  "palette.map": "Mapa dos escritórios",
+  "look.button": "Visual da sala",
+  "look.title": "Visual da sala",
+  "look.office": "Escritório",
+  "look.wall": "Parede",
+  "look.floor": "Piso",
+  "look.sofa": "Sofá",
+  "look.auto": "Automático",
+  "look.hint": "Salvo assim que você escolhe. A é automático, pela posição da sala no mapa.",
+  "look.error": "Não deu para salvar o visual. Tente de novo."
 }

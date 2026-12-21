@@ -28,5 +28,14 @@
   "map.doing.stretching": "Stretching",
   "map.doing.leaving": "Leaving the office",
   "map.doing.arriving": "Arriving at the office",
-  "palette.map": "Office map"
+  "palette.map": "Office map",
+  "look.button": "Room look",
+  "look.title": "Look of the room",
+  "look.office": "Office",
+  "look.wall": "Wall",
+  "look.floor": "Floor",
+  "look.sofa": "Sofa",
+  "look.auto": "Automatic",
+  "look.hint": "Saved as you pick. A means automatic, by the room's position on the map.",
+  "look.error": "Could not save the look. Try again."
 }

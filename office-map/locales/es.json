@@ -28,5 +28,14 @@
   "map.doing.stretching": "Estirándose",
   "map.doing.leaving": "Saliendo de la oficina",
   "map.doing.arriving": "Llegando a la oficina",
-  "palette.map": "Mapa de oficinas"
+  "palette.map": "Mapa de oficinas",
+  "look.button": "Aspecto de la sala",
+  "look.title": "Aspecto de la sala",
+  "look.office": "Oficina",
+  "look.wall": "Pared",
+  "look.floor": "Suelo",
+  "look.sofa": "Sofá",
+  "look.auto": "Automático",
+  "look.hint": "Se guarda al elegir. A es automático, por la posición de la sala en el mapa.",
+  "look.error": "No se pudo guardar el aspecto. Inténtalo de nuevo."
 }
