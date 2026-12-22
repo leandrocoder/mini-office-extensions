@@ -50,6 +50,8 @@
   "remote.typeTask": "Pídele algo a {name}…",
   "remote.typeOnly": "Solo escribir",
   "remote.send": "Enviar",
+  "remote.next": "Siguiente",
+  "remote.otherAnswer": "Otra respuesta (escríbela abajo)",
   "remote.sent": "Enviado",
   "remote.stop": "Terminar la jornada",
   "remote.stopConfirm": "¿Cerrar la sesión de {name}?",

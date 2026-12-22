@@ -50,6 +50,8 @@
   "remote.typeTask": "Ask {name} something…",
   "remote.typeOnly": "Type only",
   "remote.send": "Send",
+  "remote.next": "Next",
+  "remote.otherAnswer": "Another answer (type it below)",
   "remote.sent": "Sent",
   "remote.stop": "End the workday",
   "remote.stopConfirm": "End {name}'s session?",

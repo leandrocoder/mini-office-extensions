@@ -746,7 +746,8 @@ function renderAgent() {
   } else {
     composer.placeholder = a.waiting ? t('remote.typeAnswer') : t('remote.typeTask', { name: a.name });
     const tool =
-      detail.tool && (detail.menu || a.waiting)
+      // A question's input is the same text as the options below, as raw JSON.
+      detail.tool && (detail.menu || a.waiting) && !(detail.menu && detail.tool.tool === 'AskUserQuestion')
         ? el('div', { class: 'tool-box' }, el('div', { class: 'tool-name', text: detail.tool.tool }), detail.tool.detail ? el('code', { text: detail.tool.detail }) : null)
         : null;
     const menu = detail.menu
@@ -754,14 +755,7 @@ function renderAgent() {
           'div',
           { class: 'menu-box' },
           detail.menu.question ? el('div', { class: 'menu-q', text: detail.menu.question }) : null,
-          detail.menu.options.map((o) =>
-            el('button', {
-              type: 'button',
-              class: `option${o.n === detail.menu.selected ? ' selected' : ''}${/^no\b/i.test(o.label) ? ' no' : ''}`,
-              onclick: (ev) => choose(o.n, ev.currentTarget),
-              text: `${o.n}. ${o.label}`,
-            }),
-          ),
+          detail.menu.options.map(optionButton),
           el('button', { type: 'button', class: 'option cancel', onclick: () => sendKey('esc'), text: t('remote.cancelEsc') }),
         )
       : null;
@@ -770,6 +764,27 @@ function renderAgent() {
   }
 
   if (stick && !terminalMode) window.scrollTo(0, document.documentElement.scrollHeight);
+}
+
+// One option of the open menu. In a multiple-choice question a tap ticks it, and the submit row
+// sends the ticked ones. The free answer is typed in the message box.
+function optionButton(o) {
+  const selected = o.n === detail.menu.selected ? ' selected' : '';
+  if (o.submit) {
+    const label = /^submit\b/i.test(o.label) ? t('remote.send') : /^next\b/i.test(o.label) ? t('remote.next') : o.label;
+    return el('button', { type: 'button', class: 'option submit primary', onclick: (ev) => choose(o.n, ev.currentTarget), text: label });
+  }
+  const label = o.other ? t('remote.otherAnswer') : o.label;
+  const onclick = (ev) => (o.other ? agentDom.composer.focus() : choose(o.n, ev.currentTarget));
+  if (o.checked === undefined) {
+    return el('button', { type: 'button', class: `option${selected}${/^no\b/i.test(o.label) ? ' no' : ''}`, onclick, text: `${o.n}. ${label}` });
+  }
+  return el(
+    'button',
+    { type: 'button', class: `option check${o.checked ? ' checked' : ''}`, role: 'checkbox', 'aria-checked': String(o.checked), onclick },
+    el('span', { class: 'box', 'aria-hidden': 'true', text: o.checked ? '✓' : '' }),
+    el('span', { text: label }),
+  );
 }
 
 async function choose(n, button) {
@@ -926,6 +941,24 @@ async function sendMessage() {
   }
   const files = sending.map((x) => `${ATTACH_MARK}${x.path}`).join('\n');
   const text = [typed || (sending.length ? t('remote.attachedFiles') : ''), files].filter(Boolean).join('\n\n');
+  // A question with a free answer is open: the text answers it instead of being a new request.
+  const other = detail?.agent.running && detail.menu?.options.find((o) => o.other);
+  if (other) {
+    clearComposer();
+    const answered = await act(`/api/agents/${route.id}/choose`, { option: other.n, text });
+    if (answered.error) {
+      if (!draft) {
+        draft = typed;
+        showDraft();
+        growComposer();
+      }
+      if (sending.length && !attachments.length) {
+        attachments = sending;
+        renderTray();
+      }
+    }
+    return loadDetail();
+  }
   // Shows right away, with the clock, until it reaches the session.
   const item = { text };
   pendingSent.push(item);

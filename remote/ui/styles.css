@@ -380,6 +380,38 @@ main {
   border-color: var(--ok);
 }
 
+.option.check {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.option .box {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border: 2px solid var(--muted);
+  border-radius: 6px;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+}
+
+.option.checked {
+  border-color: var(--ok);
+}
+
+.option.checked .box {
+  background: var(--ok);
+  border-color: var(--ok);
+  color: var(--bg);
+}
+
+.option.submit {
+  text-align: center;
+}
+
 .option.no,
 .option.cancel {
   color: var(--danger);
