@@ -158,12 +158,13 @@ module.exports = {
 - `agents.onDelegate(fn)`: an agent passed a task to another with `send_task`. `fn({ sender,
   target, task })` returns a `meta` to follow that run (it shows up in `run` events) or null.
 - `me()`: `{ name }` of the person using the app.
-- `mcp.tool({ name, description, inputSchema, run(caller, args), visible? })`: a tool the agents
+- `mcp.tool({ name, description, inputSchema, run(caller, args), visible?, readOnly? })`: a tool the agents
   get in the Mini Office MCP server. `caller` is `{ id, name, cwd, profession }` of the agent; return
   the text of the answer, or throw an `Error` with the message the agent should see. `description`
   can also be a function `(caller) => text`, for a text that changes per agent. `visible(caller)`
   returning `false` hides the tool from that agent (e.g. only the one whose profession is
-  coordination); it is checked again on every call.
+  coordination); it is checked again on every call. `readOnly: true`: the tool changes and sends
+  nothing, so Claude Code agents use it without asking for approval (older apps ignore it and ask).
 - `agents.artifactsDir(id)` (the agent's folder for the pages it makes, created on demand),
   `agents.artifactsRoot()`, `agents.uploadsDir(id)` (files sent from the phone) and
   `agents.claudeSessionFiles(id)` (the `.jsonl` of its Claude Code sessions).

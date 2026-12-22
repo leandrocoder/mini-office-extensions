@@ -1,0 +1,14 @@
+{
+  "title.off": "Sempre ativo: desligado",
+  "title.ok": "Sempre ativo: ligado",
+  "title.permission": "Sempre ativo: falta uma permissão",
+  "title.locked": "Sempre ativo: o computador está bloqueado",
+  "title.failed": "Sempre ativo: não está funcionando",
+  "detail.ok": "A tela fica ligada e desbloqueada enquanto isto estiver ligado.",
+  "detail.permission": "Ligue o Mini Office em Ajustes do Sistema > Privacidade e Segurança > Acessibilidade. Até lá, você aparece como ausente depois de um tempo.",
+  "detail.locked": "Os apps de conversa mostram você como ausente enquanto o computador está bloqueado.",
+  "detail.failed": "O computador não aceitou o movimento do mouse. No Linux, instale o xdotool (só funciona no X11).",
+  "openPermission": "Abrir o ajuste",
+  "turnOn": "Ficar sempre ativo no Slack: ligar",
+  "turnOff": "Ficar sempre ativo no Slack: desligar"
+}

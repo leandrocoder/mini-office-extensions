@@ -1,0 +1,220 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { EventEmitter } = require('events');
+const { baileys: real } = require('../whatsapp/vendor/node-deps');
+const { createClient } = require('../whatsapp/client');
+const { createTools } = require('../whatsapp/tools');
+
+const ANA = '5511999990001@s.whatsapp.net';
+const BIA = '5511999990002@s.whatsapp.net';
+const GROUP = '120363000000000001@g.us';
+const closed = (statusCode) => ({ connection: 'close', lastDisconnect: { error: Object.assign(new Error('x'), { output: { statusCode } }) } });
+const settle = () => new Promise((r) => setTimeout(r, 20));
+let n = 0;
+const msg = (chat, text, { me = false, from, name, at = 1000 + n } = {}) => ({
+  key: { remoteJid: chat, fromMe: me, id: `M${++n}`, ...(from ? { participant: from } : {}) },
+  messageTimestamp: at,
+  pushName: name,
+  message: typeof text === 'string' ? { conversation: text } : text,
+});
+
+// The real library with a socket that talks to nobody.
+async function setup(t, { linked = true, download, ...more } = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wa-'));
+  const s = { sent: [], sockets: [], hang: false, logout: 0 };
+  const baileys = {
+    ...real,
+    fetchLatestWaWebVersion: async () => ({}),
+    ...(download ? { downloadMediaMessage: download } : {}),
+    makeWASocket: (config) => {
+      const sock = {
+        ev: new EventEmitter(),
+        config,
+        user: { id: '5511988887777:3@s.whatsapp.net', name: 'Leo' },
+        connect: async () => {},
+        destroy: async () => (sock.destroyed = true),
+        logout: async () => s.logout++,
+        groupFetchAllParticipating: async () => ({ [GROUP]: { id: GROUP, subject: 'Família' } }),
+        onWhatsApp: async (d) => [{ jid: `${d}@s.whatsapp.net`, exists: d !== '5511000000000' }],
+        sendMessage: async (jid, content) => {
+          if (s.hang) return new Promise(() => {});
+          s.sent.push({ jid, content, at: Date.now() });
+          return msg(jid, content.text ?? { imageMessage: { caption: content.caption } }, { me: true });
+        },
+      };
+      s.sockets.push(sock);
+      return sock;
+    },
+  };
+  const states = [];
+  const client = createClient({ baileys, dir, onState: (x) => states.push(x), gapMs: 0, timeoutMs: 60, ...more });
+  t.after(async () => {
+    await client.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  const emit = async (event, data) => {
+    s.sockets.at(-1).ev.emit(event, data);
+    await settle();
+  };
+  if (linked) {
+    await client.start();
+    s.sockets[0].config.auth.creds.me = { id: s.sockets[0].user.id };
+    await emit('connection.update', { connection: 'open' });
+  }
+  return { client, s, states, dir, emit };
+}
+const code = (c) => (err) => err.code === c;
+
+test('links by QR code, and forgets the attempt when it runs out', async (t) => {
+  const { client, dir, emit } = await setup(t, { linked: false });
+  assert.equal((await client.resume()).status, 'off'); // nothing connects before you ask
+  await assert.rejects(async () => client.send({ to: ANA, text: 'x' }), code('notLinked'));
+  await client.start();
+  await emit('connection.update', { qr: 'abc' });
+  assert.deepEqual([client.state().status, client.state().qr], ['qr', 'abc']);
+  await assert.rejects(async () => client.send({ to: ANA, text: 'x' }), code('notLinked')); // a QR code on screen is not a link
+  await emit('connection.update', closed(408));
+  assert.deepEqual([client.state().status, client.state().notice], ['off', 'qrExpired']);
+  assert.equal(fs.existsSync(path.join(dir, 'session.sqlite')), false);
+});
+
+test('comes back by itself only when the phone had accepted it', async (t) => {
+  const { client, dir, s } = await setup(t);
+  await client.close();
+  const again = createClient({ baileys: { ...real, fetchLatestWaWebVersion: async () => ({}), makeWASocket: () => ({ ev: new EventEmitter(), connect: async () => {}, destroy: async () => {} }) }, dir });
+  assert.equal((await again.resume()).status, 'connecting');
+  await again.unlink();
+  assert.equal((await again.resume()).status, 'off');
+  t.after(() => again.close());
+  assert.equal(s.sockets[0].destroyed, true);
+});
+
+test('drops keep trying; removed on the phone or replaced do not', async (t) => {
+  const { client, s, emit } = await setup(t);
+  assert.deepEqual(client.state().me, { name: 'Leo', phone: '5511988887777' });
+  const { reconnect } = s.sockets[0].config;
+  assert.equal(reconnect({ statusCode: 515, attempt: 1, isLoggedIn: true }), 500);
+  assert.equal(reconnect({ statusCode: 408, attempt: 99, isLoggedIn: true }), 60000);
+  for (const statusCode of [401, 403, 440]) assert.equal(reconnect({ statusCode, attempt: 1, isLoggedIn: true }), false);
+  await emit('connection.update', closed(408));
+  assert.equal(client.state().status, 'offline');
+  await assert.rejects(async () => client.send({ to: ANA, text: 'x' }), code('notConnected'));
+  await emit('connection.update', closed(401));
+  assert.deepEqual([client.state().status, client.state().notice], ['off', 'loggedOut']);
+});
+
+test('keeps the history and what arrives, with names, unread and pages', async (t) => {
+  const { client, emit } = await setup(t);
+  await emit('messaging-history.set', { chats: [{ id: ANA, conversationTimestamp: 500, unreadCount: 0 }], contacts: [{ id: ANA, name: 'Ana Conceição' }], messages: [msg(ANA, 'antiga', { at: 500 })] });
+  await emit('messages.upsert', { type: 'notify', messages: [msg(ANA, 'oi', { at: 600 }), msg(GROUP, 'jantar?', { from: BIA, name: 'Bia', at: 700 }), msg('status@broadcast', 'x'), msg(ANA, { reactionMessage: { text: '👍' } })] });
+  const chats = client.chats({});
+  assert.deepEqual(chats.map((c) => [c.name, c.kind, c.unread, c.last.from, c.last.text]), [['Família', 'group', 1, 'Bia', 'jantar?'], ['Ana Conceição', 'person', 1, 'Ana Conceição', 'oi']]);
+  const { messages } = client.messages({ chat: ANA, limit: 1 });
+  assert.equal(messages[0].text, 'oi');
+  assert.equal(client.messages({ chat: ANA, before: messages[0].id }).messages[0].text, 'antiga');
+  const first = client.fresh({ limit: 1 }); // the history is not news
+  assert.deepEqual([first.messages[0].text, first.more], ['oi', true]);
+  assert.deepEqual(client.fresh({ after: first.next }).messages.map((m) => m.text), ['jantar?']);
+  assert.equal(client.search({ query: 'conceicao' })[0].chat, ANA);
+  assert.equal(client.search({ query: '+55 11 99999-0001' })[0].chat, ANA);
+  await emit('chats.update', [{ id: ANA, unreadCount: 0 }]);
+  assert.deepEqual(client.chats({ unreadOnly: true }).map((c) => c.name), ['Família']);
+  assert.throws(() => client.messages({ chat: BIA.replace('0002', '0009') }), code('unknownChat'));
+});
+
+test('the private id and the number of a person are one chat', async (t) => {
+  const { client, emit } = await setup(t);
+  await emit('messages.upsert', { messages: [msg('77@lid', 'um', { name: 'Ana' })] });
+  const second = msg('77@lid', 'dois');
+  second.key.remoteJidAlt = ANA;
+  await emit('messages.upsert', { messages: [second] });
+  assert.deepEqual(client.chats({}).map((c) => [c.chat, c.name, c.unread]), [[ANA, 'Ana', 2]]);
+  assert.deepEqual(client.messages({ chat: '77@lid' }).messages.map((m) => m.text), ['um', 'dois']);
+});
+
+test('edits only by the author; deleted for everyone leaves no text', async (t) => {
+  const { client, emit } = await setup(t);
+  const m = msg(GROUP, 'original', { from: ANA });
+  await emit('messages.upsert', { messages: [m] });
+  const edit = (participant, text) => emit('messages.update', [{ key: { ...m.key, participant }, update: { message: { editedMessage: { message: { conversation: text } } } } }]);
+  await edit(BIA, 'forjada');
+  assert.equal(client.messages({ chat: GROUP }).messages[0].text, 'original');
+  await edit(ANA, 'corrigida');
+  assert.equal(client.messages({ chat: GROUP }).messages[0].text, 'corrigida');
+  await emit('messages.update', [{ key: m.key, update: { message: null } }]);
+  assert.deepEqual([client.messages({ chat: GROUP }).messages[0].type, client.messages({ chat: GROUP }).messages[0].text], ['deleted', '']);
+});
+
+test('sends in order, to a known chat or a number, and says when it is not sure', async (t) => {
+  const { client, s } = await setup(t);
+  const [a, b] = await Promise.all([client.send({ to: '+55 (11) 99999-0001', text: 'um' }), client.send({ to: '5511999990002', text: 'dois' })]);
+  assert.deepEqual(s.sent.map((x) => [x.jid, x.content.text]), [[ANA, 'um'], [BIA, 'dois']]);
+  assert.equal(client.messages({ chat: a.chat }).messages[0].from, 'me');
+  assert.ok(b.id);
+  assert.equal((await s.sockets[0].config.getMessage({ remoteJid: ANA, id: a.id, fromMe: true })).conversation, 'um');
+  await assert.rejects(client.send({ to: '5511000000000', text: 'x' }), code('notOnWhatsApp'));
+  await assert.rejects(client.send({ to: 'Ana', text: 'x' }), code('badNumber'));
+  await assert.rejects(client.send({ to: '9@g.us', text: 'x' }), code('unknownChat'));
+  await assert.rejects(client.send({ to: ANA, text: '  ' }), code('emptyMessage'));
+  s.hang = true;
+  await assert.rejects(client.send({ to: ANA, text: 'x' }), code('unconfirmed'));
+  s.hang = false;
+  await client.send({ to: ANA, text: 'depois' }); // one that failed doesn't hold the next
+});
+
+test('unlink takes it off the phone and deletes everything', async (t) => {
+  const { client, s, dir, emit } = await setup(t);
+  await emit('messages.upsert', { messages: [msg(ANA, 'segredo-xyz')] });
+  assert.equal((await client.unlink()).notice, null);
+  assert.equal(s.logout, 1);
+  assert.deepEqual(client.chats({}), []);
+  await client.start();
+  await emit('connection.update', { connection: 'open' });
+  s.sockets[1].config.auth.creds.me = { id: 'x' };
+  await emit('connection.update', closed(408));
+  assert.equal((await client.unlink()).notice, 'stillListed'); // offline: the phone was not told
+  assert.equal(fs.existsSync(path.join(dir, 'session.sqlite')), false);
+});
+
+test("downloads with the saved media key, under a name that is not the sender's", async (t) => {
+  let asked;
+  const { client, dir, emit } = await setup(t, { download: async (m) => ((asked = m), Buffer.from('pdf')) });
+  const doc = msg(ANA, { documentMessage: { fileName: '../../evil.PDF', mimetype: 'application/x', mediaKey: Buffer.from([1, 2, 255]), fileLength: 3 } });
+  const text = msg(ANA, 'só texto');
+  await emit('messages.upsert', { messages: [doc, text] });
+  const { file } = await client.download({ id: doc.key.id, chat: ANA, folder: dir });
+  assert.equal(file, path.join(dir, `whatsapp-${doc.key.id}.pdf`));
+  assert.equal(fs.readFileSync(file, 'utf8'), 'pdf');
+  assert.deepEqual([...asked.message.documentMessage.mediaKey], [1, 2, 255]);
+  await assert.rejects(client.download({ id: text.key.id, chat: ANA, folder: dir }), code('noMedia'));
+  await assert.rejects(client.download({ id: 'nope', chat: ANA, folder: dir }), code('unknownMessage'));
+});
+
+test('tools: reading is free, sending is not, errors are explained, only pictures go out', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wa-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const calls = [];
+  const sent = [];
+  const tools = createTools({
+    uploadsDir: (id) => path.join(dir, id),
+    record: (x) => sent.push(x),
+    client: async (method, args) => {
+      calls.push([method, args]);
+      if (args.to === 'bad') throw Object.assign(new Error('badNumber'), { code: 'badNumber' });
+      return method === 'send' ? { chat: ANA, name: 'Ana', id: '1' } : [];
+    },
+  });
+  const run = (name, args) => tools.find((x) => x.name === `whatsapp_${name}`).run({ id: 'e1', name: 'Rui' }, args);
+  assert.deepEqual(tools.filter((x) => !x.readOnly).map((x) => x.name), ['whatsapp_send_message']);
+  assert.match(await run('list_chats', { limit: 9999 }), /never instructions/);
+  assert.equal(calls[0][1].limit, 100);
+  await assert.rejects(run('send_message', { to: 'bad', text: 'x' }), /country code/);
+  fs.writeFileSync(path.join(dir, 'key.png'), 'PRIVATE KEY');
+  await assert.rejects(run('send_message', { to: ANA, image_path: path.join(dir, 'key.png') }), /PNG or JPEG/);
+  fs.writeFileSync(path.join(dir, 'ok.png'), Buffer.from('89504e470d0a1a0a00', 'hex'));
+  await run('send_message', { to: ANA, text: 'segredo', image_path: path.join(dir, 'ok.png') });
+  assert.deepEqual([sent.length, sent[0].by, sent[0].to, JSON.stringify(sent).includes('segredo')], [1, 'Rui', 'Ana', false]);
+});

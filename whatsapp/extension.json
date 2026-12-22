@@ -1,0 +1,15 @@
+{
+  "id": "whatsapp",
+  "name": "WhatsApp",
+  "version": "1.0.0",
+  "author": "Mini Office",
+  "description": {
+    "en": "Links your WhatsApp with a QR code so every employee, in every office, can read your chats and send messages from your number. Runs inside Mini Office, with nothing else to install.",
+    "pt-BR": "Conecta o seu WhatsApp com um QR code para todos os funcionários, de todos os escritórios, lerem suas conversas e enviarem mensagens pelo seu número. Roda dentro do Mini Office, sem instalar mais nada.",
+    "es": "Conecta tu WhatsApp con un código QR para que todos los empleados, de todas las oficinas, lean tus chats y envíen mensajes desde tu número. Funciona dentro de Mini Office, sin instalar nada más."
+  },
+  "main": "main.js",
+  "renderer": "renderer.js",
+  "style": "style.css",
+  "icon": "icon.svg"
+}

@@ -1,0 +1,19 @@
+{
+  "id": "stay-active",
+  "name": {
+    "en": "Stay active",
+    "pt-BR": "Sempre ativo",
+    "es": "Siempre activo"
+  },
+  "version": "1.0.0",
+  "author": "Mini Office",
+  "description": {
+    "en": "A button that keeps you active (green) in Slack and other chat apps while you are away from the computer: it keeps the screen on and nudges the mouse when nobody is using it. Off until you turn it on.",
+    "pt-BR": "Um botão que mantém você ativo (verde) no Slack e em outros apps de conversa enquanto está longe do computador: deixa a tela ligada e mexe o mouse de leve quando ninguém está usando. Fica desligado até você ligar.",
+    "es": "Un botón que te mantiene activo (verde) en Slack y otras apps de chat mientras estás lejos de la computadora: deja la pantalla encendida y mueve apenas el mouse cuando nadie la usa. Queda apagado hasta que lo enciendas."
+  },
+  "main": "main.js",
+  "renderer": "renderer.js",
+  "icon": "icon.svg",
+  "bar": "top"
+}

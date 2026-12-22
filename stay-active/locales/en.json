@@ -1,0 +1,14 @@
+{
+  "title.off": "Stay active: off",
+  "title.ok": "Stay active: on",
+  "title.permission": "Stay active: needs a permission",
+  "title.locked": "Stay active: the computer is locked",
+  "title.failed": "Stay active: not working",
+  "detail.ok": "The screen stays on and unlocked while this is on.",
+  "detail.permission": "Turn on Mini Office in System Settings > Privacy & Security > Accessibility. Until then you show as away after a while.",
+  "detail.locked": "Chat apps show you as away while the computer is locked.",
+  "detail.failed": "The computer did not accept the mouse movement. On Linux, install xdotool (it only works on X11).",
+  "openPermission": "Open the setting",
+  "turnOn": "Stay active in Slack: turn on",
+  "turnOff": "Stay active in Slack: turn off"
+}

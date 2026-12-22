@@ -1,0 +1,14 @@
+{
+  "title.off": "Siempre activo: apagado",
+  "title.ok": "Siempre activo: encendido",
+  "title.permission": "Siempre activo: falta un permiso",
+  "title.locked": "Siempre activo: la computadora está bloqueada",
+  "title.failed": "Siempre activo: no está funcionando",
+  "detail.ok": "La pantalla queda encendida y desbloqueada mientras esto esté encendido.",
+  "detail.permission": "Activa Mini Office en Ajustes del Sistema > Privacidad y seguridad > Accesibilidad. Hasta entonces apareces como ausente después de un rato.",
+  "detail.locked": "Las apps de chat te muestran como ausente mientras la computadora está bloqueada.",
+  "detail.failed": "La computadora no aceptó el movimiento del mouse. En Linux, instala xdotool (solo funciona en X11).",
+  "openPermission": "Abrir el ajuste",
+  "turnOn": "Seguir activo en Slack: encender",
+  "turnOff": "Seguir activo en Slack: apagar"
+}

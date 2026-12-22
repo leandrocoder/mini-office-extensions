@@ -17,6 +17,8 @@ come back until you install it again (**Install from a git repo** > **See the of
 | [Open project](open-project/) | Buttons on the top bar that open the current office's folder in VS Code or in the Finder/Explorer. |
 | [Office map](office-map/) | All offices in a 3D world you can turn around, with the employees in 3D, live. |
 | [Remote](remote/) | Control the agents from your phone, paired with a QR code: approve, answer, send tasks by text or voice, with push notifications. The other extensions' phone screens come along. Or the whole Mini Office in a browser on another computer. |
+| [Stay active](stay-active/) | A button that keeps you active (green) in Slack and other chat apps while you are away from the computer. |
+| [WhatsApp](whatsapp/) | Links your WhatsApp with a QR code so every employee, in every office, can read your chats and send messages from your number. |
 | [Tasks](tasks/) | A task board per office that hands cards to the agents, with recurring cards and GitHub triggers. |
 | [Workflows](workflows/) | Terminal commands and requests to agents saved as steps, run with one button or on a schedule. |
 
