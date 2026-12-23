@@ -328,11 +328,20 @@ and a `side-item-label` and `side-item-count` inside.
   `ext.buttons` before using it, older apps dont have it.
 - `side.set({ render, keep, leave })`: the extension's side bar (see above), with the same rules as
   the screen. `side.rerender()`, `side.isShown()`. It follows the **Side bar** place of the screen.
+- `panel.set({ title, render, keep, leave })`: a panel on the right of the conversation, both on screen
+  at the same time (Checklists uses it). `render(body, agent)` gets the empty body and the agent of
+  the open conversation (or null), and runs again when another conversation opens; `keep(agent)`
+  returning true skips that. `panel.open()` shows it (and goes back to the conversation when a screen
+  is open), `panel.close()`, `panel.toggle()`, `panel.isOpen()` (on screen now), `panel.rerender()`.
+  One panel shows at a time; the user drags its edge to change the width, and the app remembers the
+  width and the open panel. It has no icon of its own: open it from an `agentBar` button or the
+  palette. Only newer apps have it, and the user can hide it (**Show in**): check
+  `ext.panel?.available()` and use the screen otherwise.
 - `palette.add(() => [{ icon, label, hint, run }])`: commands in the palette (⌘P). The function is
   called every time the palette opens.
-- `agentBar.add((agent) => [{ icon, label, title, run, busy, state, menu }])`: buttons on the agent
+- `agentBar.add((agent) => [{ icon, label, title, run, on, busy, state, menu }])`: buttons on the agent
   page, next to the agent's name at the top of the conversation. `agent` is the open agent
-  (`{ id, name, cwd, running, status }`). `busy: true` pulses the icon; `state: 'done' | 'failed'`
+  (`{ id, name, cwd, running, status }`). `on: true` shows it pressed (what it opens is on screen); `busy: true` pulses the icon; `state: 'done' | 'failed'`
   colors the border. With `menu` instead of `run`, the button opens a dropdown like the app's menus:
   `menu` is a list (or a function that returns one) of `{ icon, avatar, label, hint, title, run,
   busy, state, disabled, danger }` or `{ separator: true }`; `avatar` is an image URL or a list of
@@ -394,8 +403,8 @@ Return a function from the setup to clean up anything else when the extension is
 
 ### Places
 
-`view.set`, `buttons.add`, `palette.add` and `agentBar.add` put the extension in a place of the
-window (`view`, `buttons`, `palette`, `agentBar`). On its details page every extension gets a **Show in** checkbox for
+`view.set`, `panel.set`, `buttons.add`, `palette.add` and `agentBar.add` put the extension in a place of
+the window (`view`, `panel`, `buttons`, `palette`, `agentBar`). On its details page every extension gets a **Show in** checkbox for
 each place it uses, so the user can hide, for example, the agent page buttons and keep the icon on
 the side bar. All places start on. The choice is saved in `data/extensions.json` (`options`) and
 applied right away: the extension doesnt need to do anything, its icon, commands or buttons just

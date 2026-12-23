@@ -1,0 +1,298 @@
+/* Checklists extension: the panel beside the conversation (.ck-in-panel) and the screen
+   (.ck-screen: the checklists on the left, the open one on the right). */
+
+.ck-root {
+  height: 100%;
+  display: flex;
+  min-height: 0;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.ck-in-panel {
+  flex-direction: column;
+}
+
+.ext-view-body:has(> .ck-screen) {
+  padding: 0;
+  overflow: hidden;
+}
+
+.ck-empty {
+  margin: auto;
+  padding: 24px;
+  color: var(--muted);
+  text-align: center;
+}
+
+/* ---------- Picking a checklist ---------- */
+
+.ck-picker {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+  padding: 10px 12px 0;
+}
+
+.ck-picker select {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 6px;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  background: var(--raised);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+}
+
+.ck-side {
+  width: 260px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 14px 10px;
+  overflow-y: auto;
+  border-right: 1px solid var(--border);
+}
+
+.ck-side .hub-action {
+  flex-shrink: 0;
+  margin-bottom: 8px;
+}
+
+.ck-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  padding: 8px 10px;
+  color: var(--text);
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-radius: 7px;
+}
+
+.ck-row:hover {
+  background: var(--hover);
+}
+
+.ck-row.on {
+  background: var(--active);
+}
+
+.ck-row-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------- The open checklist ---------- */
+
+.ck-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  padding: 10px 12px 20px;
+  overflow-y: auto;
+}
+
+.ck-screen .ck-main {
+  padding: 18px 24px 32px;
+}
+
+.ck-screen .ck-main > * {
+  max-width: 760px;
+}
+
+.ck-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ck-root input:not([type='checkbox']) {
+  min-width: 0;
+  color: var(--text);
+  font: inherit;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 7px;
+}
+
+.ck-root input:not([type='checkbox']):focus {
+  outline: 0;
+  background: var(--raised);
+  border-color: var(--accent);
+}
+
+.ck-root ::placeholder {
+  color: var(--muted);
+}
+
+.ck-root input.ck-title:not([type='checkbox']) {
+  flex: 1;
+  padding: 4px 6px;
+  font-size: 15px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+}
+
+.ck-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 6px 10px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.ck-bar {
+  flex: 1;
+  min-width: 40px;
+  height: 4px;
+  overflow: hidden;
+  background: var(--active);
+  border-radius: 2px;
+}
+
+.ck-bar span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+
+.ck-bar.full span {
+  background: var(--ok);
+}
+
+.ck-count {
+  flex-shrink: 0;
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ck-count.full {
+  color: var(--ok);
+}
+
+.ck-by {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ck-items {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ck-item {
+  display: flex;
+  align-items: flex-start;
+  border-radius: 7px;
+}
+
+.ck-item:hover,
+.ck-item:focus-within {
+  background: var(--hover);
+}
+
+.ck-item.dragging {
+  opacity: 0.4;
+}
+
+.ck-item.drop-before {
+  box-shadow: 0 -2px 0 var(--accent);
+}
+
+.ck-item.drop-after {
+  box-shadow: 0 2px 0 var(--accent);
+}
+
+.ck-check {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 6px 2px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.ck-check input {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  margin: 1.5px 0 0;
+  accent-color: var(--ok);
+}
+
+.ck-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ck-item.done .ck-text {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.ck-root .ck-edit {
+  flex: 1;
+  margin: 1px 0;
+  padding: 5px 8px;
+}
+
+.ck-root input.ck-add:not([type='checkbox'], :focus) {
+  border-color: var(--border);
+}
+
+.ck-root .ck-add {
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: 6px;
+  padding: 7px 10px;
+}
+
+/* Small buttons. On an item they show with the pointer on it, or with the keyboard. */
+.ck-icon {
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
+  padding: 0;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+}
+
+.ck-icon:hover {
+  color: var(--text);
+  background: var(--active);
+}
+
+.ck-item .ck-icon {
+  margin: 2px 0;
+  opacity: 0;
+}
+
+.ck-item:hover .ck-icon,
+.ck-item .ck-icon:focus-visible {
+  opacity: 1;
+}
+
+.ck-item .ck-grip {
+  width: 18px;
+  font-size: 12px;
+  cursor: grab;
+}

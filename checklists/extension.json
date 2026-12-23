@@ -1,0 +1,15 @@
+{
+  "id": "checklists",
+  "name": { "en": "Checklists", "pt-BR": "Checklists", "es": "Checklists" },
+  "version": "1.0.0",
+  "author": "Mini Office",
+  "description": {
+    "en": "Checklists per office, made by you or by the agents. Open one on the right of the conversation and check the items off while you talk. The agents create and update them with the create_checklist and update_checklist tools.",
+    "pt-BR": "Checklists por escritório, criados por você ou pelos agentes. Abra um à direita da conversa e vá marcando os itens enquanto conversa. Os agentes criam e atualizam com as ferramentas create_checklist e update_checklist.",
+    "es": "Checklists por oficina, creados por ti o por los agentes. Abre uno a la derecha de la conversación y ve marcando los elementos mientras conversas. Los agentes los crean y actualizan con las herramientas create_checklist y update_checklist."
+  },
+  "main": "main.js",
+  "renderer": "renderer.js",
+  "style": "style.css",
+  "icon": "icon.svg"
+}
