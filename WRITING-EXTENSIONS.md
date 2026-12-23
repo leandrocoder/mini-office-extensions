@@ -410,7 +410,8 @@ for the extension's own files too (`new URL('data.json', SCRIPT_SRC)`, with `SCR
 ## Phone screen (`phone.js`)
 
 With `"phone": "phone.js"` in `extension.json` the extension gets a screen on the phone (the phone
-connects through the [Remote](remote/) extension, so it has to be installed). The phone page has a side menu (the button with three lines) with the team and every extension the
+connects through the [Remote](remote/) extension, so it has to be installed). The phone page has a bar at the bottom with the team, the first three
+extensions of the menu's order that have a phone screen, and **More**, the menu with every extension the
 computer runs; one with a phone screen opens it, one without shows as "Only on the computer".
 The phone downloads `phone.js` and `phone.css` (`"phoneStyle"`) from the computer when they
 change, so no app update is needed.
@@ -427,23 +428,31 @@ MiniOfficePhone.extension({
     ext.on('changed', () => ext.replace(ext.view, ext.params)); // ctx.send('changed') in main.js
   },
   // Optional: the short line under the extension in the menu ("2 to review"). A string, or
-  // { text, hot: true } to show it in the accent color.
+  // { text, hot: true } when something is going on: it also marks the tab and shows on the team's
+  // screen. It runs again after each event the extension sends.
   async summary(ext) {
     return '';
   },
-  // Optional: buttons above the message box in an agent's chat.
+  // Optional: actions in an agent's chat, behind the ⚡ next to the message box.
   async agentActions(ext, agent) {
     return [{ label: 'Run tests', tone: 'ok', onclick: () => ext.call('run', agent.cwd, agent.id) }];
   },
 });
 ```
 
+An action can also have `id`, `detail` (a second line), `open` (what a tap on its name does, e.g. a
+screen of the extension; the play button runs `onclick`), and, for one that takes a while, `status:
+{ state, text, here }` and `stop`. With the `state` `running` the row gets a stop button, and with
+`here` (it is this agent's) it also stays above the message box until it ends; the other states are
+`done`, `failed` and `cancelled`. The list is read again after each event the extension sends. A Remote
+from before 1.6.0 shows only the `label`, as a button that runs `onclick`.
+
 `ext` has:
 
 - `office` (the folder of the office picked in the menu), `officeName(cwd)`, `offices()`
 - `view`, `params`, `go(view, params)`, `replace(view, params)`, `back()`: screens inside the
-  extension. Without a view it is the first screen, with the menu button; any other view gets
-  the back button.
+  extension. Without a view it is the first screen, with the bar at the bottom (`--tabs-h` is its
+  height) and the office under the title; any other view gets the back button.
 - `call(name, ...args)`: runs `remote.handle(name)` in `main.js`, else `handle(name)`. It returns
   what the handler returns; when the call fails it throws an Error with `code` (`extOff`,
   `notFound`, `failed`, `offline`) and a readable `message`.

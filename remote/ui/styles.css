@@ -4,7 +4,7 @@
   --panel: #141517;
   --border: #2a2c31;
   --text: #d8dae0;
-  --muted: #7d818c;
+  --muted: #9297a3;
   --hover: #22242a;
   --active: #2c2f37;
   --accent: #d97757;
@@ -12,11 +12,16 @@
   --danger: #e5534b;
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 * {
   box-sizing: border-box;
   -webkit-tap-highlight-color: transparent;
+}
+
+[hidden] {
+  display: none !important;
 }
 
 html,
@@ -40,6 +45,22 @@ button {
   border-radius: 10px;
   padding: 10px 14px;
   cursor: pointer;
+  touch-action: manipulation;
+  transition: background 0.12s ease, transform 0.12s ease;
+}
+
+button:active:not(:disabled) {
+  background: var(--hover);
+}
+
+button.primary:active:not(:disabled) {
+  background: var(--accent);
+  transform: scale(0.98);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 button:disabled {
@@ -82,28 +103,114 @@ button.link.danger {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: calc(10px + var(--safe-top)) 16px 10px;
+  flex-wrap: wrap;
+  min-height: calc(60px + var(--safe-top));
+  padding: calc(8px + var(--safe-top)) 16px 8px;
   background: var(--panel);
   border-bottom: 1px solid var(--border);
 }
 
-.title {
+.title-btn {
   flex: 1;
   min-width: 0;
+  padding: 0;
+  text-align: left;
+  background: none;
+  border: 0;
+  border-radius: 8px;
+}
+
+.title-btn:disabled {
+  opacity: 1;
+  cursor: default;
+}
+
+.title-btn:active:not(:disabled) {
+  background: none;
+}
+
+.title-line {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.title {
+  min-width: 0;
   font-weight: 700;
-  font-size: 17px;
+  font-size: 19px;
+  letter-spacing: -0.01em;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+.title-caret {
+  position: relative;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--muted);
+}
+
+.title-caret.hot::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: -7px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.subtitle {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.subtitle:empty {
+  display: none;
+}
+
+/* The whole width under the bar while the computer is out of reach. */
+
+.offline {
+  flex: 1 0 100%;
+  margin: 0 -16px -8px;
+  padding: 6px 16px;
+  font-size: 13px;
+  text-align: center;
+  color: #fff;
+  background: #8f3a35;
+}
+
 .icon-btn {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  font-size: 28px;
+  line-height: 1;
+  color: var(--accent);
   background: none;
   border: none;
-  font-size: 30px;
-  line-height: 1;
-  padding: 0 8px 4px 0;
-  color: var(--accent);
+  border-radius: 50%;
+}
+
+#back {
+  margin: 0 -4px 0 -12px;
+}
+
+#back svg {
+  width: 26px;
+  height: 26px;
 }
 
 .top-actions {
@@ -113,6 +220,7 @@ button.link.danger {
 }
 
 .conn {
+  flex: none;
   width: 9px;
   height: 9px;
   border-radius: 50%;
@@ -135,6 +243,22 @@ main {
   padding: 48px 0;
   text-align: center;
   color: var(--muted);
+}
+
+.spinner {
+  display: inline-block;
+  width: 26px;
+  height: 26px;
+  border: 3px solid var(--active);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 /* Build time, at the end of the list and of the pairing screen. */
@@ -166,28 +290,30 @@ main {
   align-items: center;
   gap: 12px;
   width: 100%;
+  min-height: 68px;
   margin-bottom: 8px;
-  padding: 10px 12px;
+  padding: 11px 12px;
   text-align: left;
   background: var(--panel);
-  border-radius: 12px;
+  border-radius: 14px;
 }
 
 .agent.away {
   opacity: 0.6;
 }
 
-.agent.urgent {
+.agent.needs {
   border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 9%, var(--panel));
 }
 
 .avatar {
+  position: relative;
   flex: none;
-  width: 44px;
-  height: 44px;
-  border-radius: 10px;
+  width: 46px;
+  height: 46px;
+  border-radius: 12px;
   background: var(--active);
-  overflow: hidden;
   display: flex;
   align-items: flex-end;
   justify-content: center;
@@ -200,7 +326,41 @@ main {
 
 .avatar img {
   width: 100%;
+  border-radius: 0 0 12px 12px;
   image-rendering: pixelated;
+}
+
+/* What the agent is doing, on the corner of the photo. */
+
+.state-dot {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  width: 13px;
+  height: 13px;
+  border: 2px solid var(--panel);
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.state-dot.working,
+.state-dot.idle,
+.state-dot.reply {
+  background: var(--ok);
+}
+
+.state-dot.needs {
+  background: var(--accent);
+}
+
+.state-dot.working {
+  animation: breathe 1.6s ease-in-out infinite;
+}
+
+@keyframes breathe {
+  50% {
+    opacity: 0.45;
+  }
 }
 
 .agent-text {
@@ -232,6 +392,41 @@ main {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.agent.needs .agent-status,
+.agent-status.needs {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+/* The label the agent writes for itself. */
+
+.agent-tag {
+  display: inline-block;
+  max-width: 100%;
+  margin-top: 5px;
+  padding: 1px 8px;
+  font-size: 12px;
+  color: var(--text);
+  background: var(--active);
+  border-radius: 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: top;
+}
+
+.chevron {
+  flex: none;
+  color: var(--muted);
+  opacity: 0.6;
+}
+
+.chevron svg {
+  display: block;
+  width: 18px;
+  height: 18px;
 }
 
 .badge {
@@ -371,8 +566,13 @@ main {
 }
 
 .option {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-height: 50px;
   text-align: left;
   padding: 14px;
+  border-radius: 12px;
   line-height: 1.3;
 }
 
@@ -380,10 +580,11 @@ main {
   border-color: var(--ok);
 }
 
-.option.check {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
+.option-n {
+  flex: none;
+  min-width: 14px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 
 .option .box {
@@ -408,13 +609,22 @@ main {
   color: var(--bg);
 }
 
-.option.submit {
+.option.submit,
+.option.cancel {
+  justify-content: center;
   text-align: center;
 }
 
-.option.no,
-.option.cancel {
+.option.no {
   color: var(--danger);
+}
+
+.option.cancel {
+  min-height: 44px;
+  padding: 10px;
+  color: var(--muted);
+  background: none;
+  border-color: transparent;
 }
 
 .screen-bar {
@@ -431,6 +641,8 @@ main {
   margin: 4px 0 10px;
   padding: 10px;
   height: 45vh;
+  height: calc(100dvh - var(--top-h, 60px) - var(--composer-h, 64px) - var(--shortcuts-h, 0px) - 190px);
+  min-height: 160px;
   overflow: auto;
   background: #0f1012;
   border: 1px solid var(--border);
@@ -472,54 +684,52 @@ body.with-composer {
 /* In the chat, the agent header sits inside the top bar, next to back. */
 
 .top .agent-head {
-  position: relative;
   flex: 1;
   min-width: 0;
   margin: 0;
-  gap: 10px;
+  gap: 4px;
 }
 
-.top .agent-head .avatar {
+.agent-who {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 0;
+  text-align: left;
+  background: none;
+  border: 0;
+}
+
+.agent-who:active:not(:disabled) {
+  background: none;
+}
+
+.agent-who .avatar {
   width: 40px;
   height: 40px;
 }
 
-.top .agent-name {
+.agent-who .agent-text > * {
   display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-who .agent-name {
   font-size: 16px;
   font-weight: 700;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
-.agent-role {
-  font-size: 13px;
-  color: var(--muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.top .agent-head .agent-status,
-.top .agent-head .agent-task {
+.agent-who .agent-status {
   margin-top: 1px;
-  font-size: 12px;
-  white-space: nowrap;
 }
 
 /* Connection dot floating on the bottom corner of the photo. */
 
-.top .agent-head .avatar {
-  position: relative;
-  overflow: visible;
-}
-
-.top .agent-head .avatar img {
-  border-radius: 10px;
-}
-
-.top .agent-head .conn {
+.agent-who .conn {
   position: absolute;
   right: -3px;
   bottom: -3px;
@@ -530,8 +740,9 @@ body.with-composer {
 
 .menu-btn {
   flex: none;
-  width: 38px;
-  height: 38px;
+  width: 44px;
+  height: 44px;
+  margin-right: -10px;
   padding: 0;
   display: grid;
   place-items: center;
@@ -546,39 +757,6 @@ body.with-composer {
   height: 22px;
 }
 
-.menu-btn.on {
-  background: var(--active);
-}
-
-.agent-menu {
-  position: absolute;
-  top: calc(100% + 6px);
-  right: 0;
-  z-index: 20;
-  min-width: 190px;
-  display: flex;
-  flex-direction: column;
-  padding: 6px;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
-}
-
-.agent-menu button {
-  padding: 12px;
-  text-align: left;
-  font-size: 15px;
-  background: none;
-  border: none;
-  border-radius: 8px;
-  color: var(--text);
-}
-
-.agent-menu button.danger {
-  color: var(--danger);
-}
-
 /* In terminal mode, the terminal takes the place of the chat. */
 
 .terminal-mode .chat,
@@ -590,6 +768,16 @@ body.with-composer {
   margin-top: 0;
 }
 
+.chat-day {
+  align-self: center;
+  margin: 10px 0 6px;
+  padding: 2px 10px;
+  font-size: 12px;
+  color: var(--muted);
+  background: var(--panel);
+  border-radius: 999px;
+}
+
 .chat {
   display: flex;
   flex-direction: column;
@@ -598,10 +786,10 @@ body.with-composer {
 }
 
 .msg {
-  max-width: 85%;
-  padding: 8px 10px 6px;
-  border-radius: 14px;
-  line-height: 1.4;
+  max-width: 90%;
+  padding: 9px 12px 7px;
+  border-radius: 16px;
+  line-height: 1.45;
   word-wrap: break-word;
   overflow-wrap: anywhere;
 }
@@ -626,6 +814,54 @@ body.with-composer {
 
 .msg-text {
   white-space: pre-wrap;
+}
+
+/* Lists and titles of the light Markdown (richText). */
+
+.md-p + *,
+.md-h + *,
+.md-li + .md-p,
+.md-li + .md-h,
+pre.code + * {
+  margin-top: 6px;
+}
+
+.md-h {
+  font-weight: 700;
+}
+
+.md-li {
+  display: flex;
+  gap: 8px;
+}
+
+.md-li + .md-li {
+  margin-top: 3px;
+}
+
+.md-li.deep {
+  padding-left: 18px;
+}
+
+.md-mark {
+  flex: none;
+  min-width: 10px;
+  color: var(--muted);
+}
+
+.md-item {
+  flex: 1;
+  min-width: 0;
+}
+
+.msg a,
+.bubble-text a {
+  color: #8ab4f8;
+  overflow-wrap: anywhere;
+}
+
+.msg.mine a {
+  color: #fff;
 }
 
 .msg-text code {
@@ -720,6 +956,54 @@ body.with-composer {
   border-top: 1px solid var(--border);
 }
 
+/* The extensions' actions (the office's workflows), always at the same place. */
+
+.composer-bar .actions-btn {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  color: var(--ok);
+  background: var(--active);
+  border-radius: 50%;
+}
+
+.composer-bar .actions-btn.on::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 11px;
+  height: 11px;
+  border: 2px solid var(--panel);
+  border-radius: 50%;
+  background: var(--ok);
+}
+
+.composer-bar .to-latest {
+  position: absolute;
+  right: 12px;
+  bottom: calc(100% + 12px + var(--shortcuts-h, 0px));
+  display: none;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  border-radius: 50%;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+}
+
+body.reading-up .to-latest {
+  display: grid;
+}
+
+.terminal-mode .to-latest {
+  display: none !important;
+}
+
 /* With the keyboard open the bar is already above it, without the bottom screen margin. */
 
 body.keyboard .composer-bar {
@@ -747,6 +1031,12 @@ body.keyboard .composer-bar {
   border-radius: 20px;
   resize: none;
   scrollbar-width: none; /* scrolls, without showing the bar */
+}
+
+.composer-bar textarea::placeholder {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .composer-bar textarea::-webkit-scrollbar {
@@ -869,8 +1159,9 @@ body.keyboard .composer-bar {
   position: fixed;
   left: 16px;
   right: 16px;
-  bottom: calc(76px + var(--safe-bottom));
-  z-index: 20;
+  bottom: calc(84px + var(--safe-bottom) + var(--shortcuts-h, 0px) + var(--kb, 0px));
+  z-index: 50;
+  white-space: pre-line;
   padding: 12px 14px;
   background: var(--active);
   border: 1px solid var(--border);
@@ -1115,35 +1406,7 @@ body.keyboard .composer-bar {
   height: 20px;
 }
 
-/* ---------- Side menu ---------- */
-
-.nav-btn {
-  position: relative;
-  width: 36px;
-  height: 36px;
-  margin-left: -6px;
-  padding: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--text);
-}
-
-.nav-btn svg {
-  width: 24px;
-  height: 24px;
-}
-
-.nav-dot {
-  position: absolute;
-  top: 5px;
-  right: 3px;
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: var(--accent);
-  border: 2px solid var(--panel);
-}
+/* ---------- Menu ---------- */
 
 .drawer {
   position: fixed;
@@ -1166,14 +1429,14 @@ body.keyboard .composer-bar {
   position: absolute;
   top: 0;
   bottom: 0;
-  left: 0;
-  width: min(316px, 84vw);
+  right: 0;
+  width: min(330px, 86vw);
   display: flex;
   flex-direction: column;
   background: var(--panel);
-  border-right: 1px solid var(--border);
-  transform: translateX(-100%);
-  transition: transform 0.2s ease;
+  border-left: 1px solid var(--border);
+  transform: translateX(100%);
+  transition: transform 0.24s var(--ease);
 }
 
 .drawer.open .drawer-scrim {
@@ -1184,33 +1447,15 @@ body.keyboard .composer-bar {
   transform: none;
 }
 
-body.drawer-open {
+body.overlay-open {
   overflow: hidden;
 }
 
-.drawer-head {
-  padding: calc(12px + var(--safe-top)) 12px 10px;
-  border-bottom: 1px solid var(--border);
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+.drawer .sheet-head {
+  padding-top: calc(12px + var(--safe-top));
 }
 
-.drawer-office {
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
-.office-switch {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 10px;
-  text-align: left;
+.drawer-item.on .office-mark {
   background: var(--bg);
 }
 
@@ -1226,41 +1471,6 @@ body.drawer-open {
   display: flex;
   align-items: center;
   justify-content: center;
-}
-
-.office-switch-text {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.office-switch-name {
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.office-switch-sub,
-.office-switch-caret {
-  font-size: 12px;
-  color: var(--muted);
-}
-
-.drawer-close {
-  flex: none;
-  width: 44px;
-  height: 44px;
-  border: 0;
-  background: none;
-  color: var(--muted);
-  font-size: 18px;
-}
-
-.office-list {
-  width: 100%;
-  padding: 4px 0 2px;
 }
 
 .drawer-body {
@@ -1300,8 +1510,8 @@ body.drawer-open {
   align-items: center;
   gap: 12px;
   width: 100%;
-  min-height: 46px;
-  padding: 6px 10px;
+  min-height: 52px;
+  padding: 7px 10px;
   text-align: left;
   background: none;
   border: 0;
@@ -1313,15 +1523,25 @@ body.drawer-open {
   font-weight: 600;
 }
 
+.drawer-item.danger {
+  color: var(--danger);
+}
+
 .drawer-item.off {
   opacity: 0.5;
 }
 
-.drawer-glyph {
+.glyph {
   flex: none;
+  display: grid;
+  place-items: center;
   width: 32px;
-  text-align: center;
-  font-size: 18px;
+  height: 32px;
+}
+
+.glyph svg {
+  width: 22px;
+  height: 22px;
 }
 
 .drawer-text {
@@ -1420,8 +1640,23 @@ body.drawer-open {
 }
 
 .elsewhere .pill {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
   border: 0;
-  padding: 6px 12px;
+  padding: 6px 14px;
+  font-size: 13px;
+}
+
+.pill.hot {
+  color: var(--ok);
+}
+
+.pill-icon img,
+.pill-icon {
+  width: 16px;
+  height: 16px;
 }
 
 /* ---------- Extension screens ---------- */
@@ -1436,44 +1671,376 @@ main.full-bleed {
   color: var(--muted);
 }
 
-/* Buttons the extensions put above the agent's message box (the files picked to send take
-   their place while there are some). */
-.shortcuts {
+/* ---------- Tab bar ---------- */
+
+body.with-tabs {
+  padding-bottom: calc(var(--tabs-h, 64px) + 12px);
+}
+
+.tabs {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 10;
+  display: flex;
+  padding: 6px 6px calc(6px + var(--safe-bottom));
+  background: var(--panel);
+  border-top: 1px solid var(--border);
+}
+
+body.keyboard .tabs {
+  display: none;
+}
+
+.tab {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  min-height: 50px;
+  padding: 4px 2px;
+  color: var(--muted);
+  background: none;
+  border: 0;
+}
+
+.tab:active:not(:disabled) {
+  background: none;
+}
+
+.tab-icon {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 28px;
+  border-radius: 999px;
+  transition: background 0.15s ease;
+}
+
+.tab-icon .glyph,
+.tab-ext {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.tab-ext img {
+  width: 20px;
+  height: 20px;
+}
+
+.tab:not(.on) .tab-ext {
+  opacity: 0.65;
+}
+
+.tab-label {
+  max-width: 100%;
+  font-size: 11px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tab.on {
+  color: var(--text);
+}
+
+.tab.on .tab-icon {
+  background: var(--active);
+}
+
+.tab-count,
+.tab-dot {
+  position: absolute;
+  top: -2px;
+  right: 8px;
+  background: var(--accent);
+  border-radius: 999px;
+}
+
+.tab-count {
+  min-width: 18px;
+  padding: 0 5px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+  color: #fff;
+}
+
+.tab-dot {
+  top: 2px;
+  right: 12px;
+  width: 9px;
+  height: 9px;
+  border: 2px solid var(--panel);
+  box-sizing: content-box;
+  background: var(--ok);
+}
+
+/* ---------- Sheet from the bottom ---------- */
+
+.sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+}
+
+.sheet-scrim {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  border: 0;
+  border-radius: 0;
+  background: rgba(0, 0, 0, 0.6) !important;
+  opacity: 0;
+  transition: opacity 0.18s ease;
+}
+
+.sheet-panel {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  max-width: 640px;
+  max-height: 82vh;
+  max-height: 82dvh;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-bottom: 0;
+  border-radius: 20px 20px 0 0;
+  outline: none;
+  transform: translateY(100%);
+  transition: transform 0.26s var(--ease);
+}
+
+.sheet.open .sheet-scrim {
+  opacity: 1;
+}
+
+.sheet.open .sheet-panel {
+  transform: none;
+}
+
+.sheet-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 8px 6px 18px;
+}
+
+.sheet-head h2 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 17px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sheet-close {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  color: var(--muted);
+  background: none;
+  border: 0;
+  border-radius: 50%;
+}
+
+.sheet-close svg {
+  width: 20px;
+  height: 20px;
+}
+
+.sheet-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 2px 10px calc(14px + var(--safe-bottom));
+}
+
+.sheet-group {
+  margin: 14px 8px 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.about {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 0 8px 10px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.about-usage {
+  margin-top: 6px;
+  font-size: 13px;
+}
+
+/* ---------- The extensions' actions in a chat ---------- */
+
+.action-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px 4px 0;
+}
+
+.action-row + .action-row {
+  border-top: 1px solid var(--border);
+}
+
+.action-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 56px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  padding: 8px 10px;
+  text-align: left;
+  background: none;
+  border: 0;
+}
+
+.action-label {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.action-detail,
+.action-status {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.action-status.running,
+.action-status.done {
+  color: var(--ok);
+}
+
+.action-status.failed {
+  color: var(--danger);
+}
+
+.action-go {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  padding: 0;
+  color: var(--ok);
+  border-radius: 50%;
+}
+
+.action-go.stop {
+  color: var(--danger);
+}
+
+.action-go svg {
+  width: 22px;
+  height: 22px;
+}
+
+/* What is running, right above the message box (the files picked to send take its place while
+   there are some). */
+
+.live {
   position: absolute;
   left: 0;
   right: 0;
   bottom: 100%;
   display: flex;
-  gap: 8px;
-  overflow-x: auto;
-  padding: 8px 10px 0;
+  align-items: center;
+  padding: 0 6px 0 0;
   background: var(--panel);
-  scrollbar-width: none;
+  border-top: 1px solid var(--border);
 }
 
-.composer-bar:has(.attach-tray:not(:empty)) .shortcuts {
+.composer-bar:has(.attach-tray:not(:empty)) .live {
   display: none;
 }
 
-.shortcuts::-webkit-scrollbar {
-  display: none;
+.live-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 4px 0 18px;
+  text-align: left;
+  font-size: 14px;
+  background: none;
+  border: 0;
 }
 
-.shortcut {
+.live-dot {
   flex: none;
-  padding: 6px 12px;
-  border-radius: 999px;
-  font-size: 13px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--ok);
+  animation: breathe 1.6s ease-in-out infinite;
+}
+
+.live-name {
+  min-width: 0;
   font-weight: 600;
-  background: var(--active);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.shortcut.accent {
-  color: var(--accent);
+.live-text {
+  flex: none;
+  color: var(--muted);
 }
 
-.shortcut.ok {
-  color: var(--ok);
+.composer-bar .live-stop {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  color: var(--danger);
+  background: none;
+  border: 0;
+  border-radius: 50%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }
 
 /* ---------- Manage extensions ---------- */
@@ -1588,8 +2155,9 @@ main.full-bleed {
 }
 
 .manage-move button {
-  width: 40px;
-  padding: 6px 0;
+  width: 44px;
+  height: 40px;
+  padding: 0;
 }
 
 .repo-add {

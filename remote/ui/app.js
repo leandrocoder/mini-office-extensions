@@ -12,8 +12,13 @@ const connEl = document.getElementById('conn');
 const toastEl = document.getElementById('toast');
 const addBtn = document.getElementById('add');
 const topActionsEl = document.getElementById('top-actions');
-const navBtn = document.getElementById('nav');
+const titleBtn = document.getElementById('title-btn');
+const titleCaret = document.getElementById('title-caret');
+const subtitleEl = document.getElementById('subtitle');
+const offlineEl = document.getElementById('offline');
+const tabsEl = document.getElementById('tabs');
 const drawerEl = document.getElementById('drawer');
+const sheetEl = document.getElementById('sheet');
 
 let strings = {};
 let state = null; // { me, agents, offices, officeNames }
@@ -47,6 +52,8 @@ const api = (path, body) => MoLoader.api(path, body);
 function setConn(on) {
   connEl.className = `conn ${on ? 'on' : 'off'}`;
   connEl.title = on ? t('remote.connected') : t('remote.disconnected');
+  offlineEl.textContent = t('remote.disconnected');
+  offlineEl.classList.toggle('hidden', on || !started);
 }
 
 // An action that reports its result: a known error becomes a sentence.
@@ -64,7 +71,10 @@ function handleEvent(event, payload) {
   else if (event === 'screen' && route.name === 'agent' && payload?.id === route.id) loadDetail();
   else if (event === 'screen') stateSoon(); // a menu may have opened on someone's screen
   else if (event === 'extensions') loadExtensions();
-  else if (event === 'ext' && payload?.id) extEvent(payload.id, payload.topic, payload.payload);
+  else if (event === 'ext' && payload?.id) {
+    extEvent(payload.id, payload.topic, payload.payload);
+    extChangedSoon(payload.id);
+  }
 }
 
 // ---------- Data ----------
@@ -90,7 +100,8 @@ async function loadState() {
   lastWaiting = waiting;
   primed = true;
   document.title = waiting.size ? `(${waiting.size}) Mini Office` : 'Mini Office';
-  paintNavDot();
+  paintTitle();
+  paintTabs();
   if (drawerOpen) paintDrawer();
   if (route.name === 'home') renderHome();
   if (route.name === 'agent') loadDetail();
@@ -138,6 +149,7 @@ async function loadDetail() {
 function refreshAll() {
   loadState();
   loadExtensions();
+  refreshActions();
   extEvent('*', 'connected');
 }
 
@@ -153,12 +165,23 @@ function setOffice(cwd) {
   storage((s) => s.setItem(OFFICE_KEY, cwd));
 }
 
-// Top screens get the menu button; the ones you go into get the back button.
+// Top screens get the tab bar; the ones you go into get the back button.
 const isTopScreen = (r) => r.name === 'home' || r.name === 'manage' || (r.name === 'ext' && !r.view);
 
-function go(next, { push = true, replace = false } = {}) {
+let homeScroll = 0; // where the team list was, to come back to the same place
+
+function go(next, { push = true, replace = false, scroll = 0 } = {}) {
+  if (route.name === 'home' && next.name !== 'home') homeScroll = window.scrollY;
+  const fromTop = isTopScreen(route);
   leaveExt();
-  closeDrawer();
+  hideOverlay();
+  // The entry of an open sheet or menu becomes the new screen's.
+  if (overlayEntry) {
+    if (push || replace) {
+      replace = true;
+      overlayEntry = false;
+    } else dropOverlayEntry();
+  }
   stopVoice();
   detail = null;
   agentDom = null;
@@ -168,43 +191,198 @@ function go(next, { push = true, replace = false } = {}) {
   document.body.classList.remove('with-composer');
   rootStyle.setProperty('--shortcuts-h', '0px');
   document.querySelector('.top .agent-head')?.remove();
-  titleEl.classList.remove('hidden');
-  topBar.append(connEl); // back to the corner of the bar (in the chat it sits on the photo)
-  menuOpen = false;
+  titleBtn.classList.remove('hidden');
+  topBar.insertBefore(connEl, offlineEl); // back to the corner of the bar (in the chat it sits on the photo)
   route = next;
   if (replace) history.replaceState(next, '');
   else if (push) history.pushState(next, '');
   const top = isTopScreen(next);
   backBtn.classList.toggle('hidden', top);
-  navBtn.classList.toggle('hidden', !top);
+  document.body.classList.toggle('with-tabs', top);
+  paintTabs();
+  if (top && !fromTop) refreshSummaries(); // they stop while an agent or a card is open
   setTopActions(null);
   setHeaderAction(next.name === 'home' ? { label: t('form.newTitle'), onclick: () => go({ name: 'form', cwd: currentCwd }) } : null);
   agentForm = null;
   if (next.name === 'home') {
-    titleEl.textContent = officeLabel(currentCwd) || 'Mini Office';
+    setTitle(officeLabel(currentCwd) || 'Mini Office');
     renderHome();
   } else if (next.name === 'ext') {
     openExt(next);
   } else if (next.name === 'manage') {
-    titleEl.textContent = t('remote.manageExtensions');
+    setTitle(t('remote.manageExtensions'));
     renderManage();
   } else if (next.name === 'agent') {
     const a = agentById(next.id);
-    titleEl.textContent = a?.name || '';
+    setTitle(a?.name || '');
     draft = '';
     view.replaceChildren(spinner());
     loadDetail();
   } else if (next.name === 'form') {
-    titleEl.textContent = t(next.id ? 'form.editTitle' : 'form.newTitle');
+    setTitle(t(next.id ? 'form.editTitle' : 'form.newTitle'));
     view.replaceChildren(spinner());
     loadForm(next.id);
   }
-  window.scrollTo(0, 0);
+  window.scrollTo(0, scroll);
+}
+
+// The title, and under it the office of a top screen: a tap there switches the office.
+function setTitle(text) {
+  titleEl.textContent = text;
+  paintTitle();
+}
+
+function paintTitle() {
+  const switches = canSwitchOffice();
+  const sub = !currentCwd ? '' : route.name === 'home' ? t('remote.officeSub', { count: state ? agentsIn(currentCwd).length : 0 }) : route.name === 'ext' && !route.view ? officeLabel(currentCwd) : '';
+  subtitleEl.textContent = sub;
+  titleCaret.classList.toggle('hidden', !switches);
+  // The dot: someone in another office is waiting for you.
+  titleCaret.classList.toggle('hot', !!state?.agents.some((a) => a.cwd !== currentCwd && needsYou(a)));
+  titleBtn.disabled = !switches;
+  titleBtn.title = switches ? t('remote.switchOffice') : '';
+}
+
+const canSwitchOffice = () => (route.name === 'home' || (route.name === 'ext' && !route.view)) && officeCwds().length > 1;
+titleBtn.addEventListener('click', openOffices);
+
+// ---------- Sheet and menu over the screen ----------
+// They take one entry of the history while open, so the phone's back button closes them.
+
+let overlayEntry = false;
+let ignorePops = 0;
+
+function pushOverlayEntry() {
+  if (overlayEntry) return;
+  overlayEntry = true;
+  history.pushState({ ...route, overlay: true }, '');
+}
+
+function dropOverlayEntry() {
+  if (!overlayEntry) return;
+  overlayEntry = false;
+  ignorePops++;
+  history.back();
+}
+
+let sheetPaint = null; // paints the open sheet again (null: none open)
+
+function hideOverlay() {
+  sheetPaint = null;
+  sheetEl.classList.add('hidden');
+  sheetEl.classList.remove('open');
+  sheetEl.replaceChildren();
+  hideDrawer();
+  document.body.classList.remove('overlay-open');
+}
+
+function closeOverlay() {
+  hideOverlay();
+  dropOverlayEntry();
+}
+
+// A tap on something in the sheet: it closes, and what ran may open another screen.
+async function fromSheet(fn) {
+  hideOverlay();
+  try {
+    await fn();
+  } finally {
+    dropOverlayEntry(); // nothing when a screen took the entry
+  }
+}
+
+// A panel from the bottom. content() returns its children, and runs again on repaintSheet().
+function openSheet(title, content) {
+  hideOverlay();
+  pushOverlayEntry();
+  const body = el('div', { class: 'sheet-body' });
+  const panel = el(
+    'div',
+    { class: 'sheet-panel', role: 'dialog', 'aria-modal': 'true', 'aria-label': title, tabindex: '-1' },
+    el('div', { class: 'sheet-head' }, el('h2', { text: title }), iconButton('sheet-close', ICONS.close, t('remote.closeMenu'), closeOverlay)),
+    body,
+  );
+  sheetPaint = () => fill(body, content());
+  sheetPaint();
+  sheetEl.replaceChildren(el('button', { type: 'button', class: 'sheet-scrim', tabindex: '-1', 'aria-label': t('remote.closeMenu'), onclick: closeOverlay }), panel);
+  sheetEl.classList.remove('hidden');
+  document.body.classList.add('overlay-open');
+  requestAnimationFrame(() => sheetEl.classList.add('open'));
+  panel.focus({ preventScroll: true });
+}
+
+const repaintSheet = () => sheetPaint?.();
+
+const sheetItem = (icon, text, onclick, { cls = '', end = null, sub = '' } = {}) =>
+  el(
+    'button',
+    { type: 'button', class: `drawer-item ${cls}`, onclick },
+    icon,
+    el('span', { class: 'drawer-text' }, el('span', { class: 'drawer-label', text }), sub ? el('span', { class: 'drawer-sub', text: sub }) : null),
+    end,
+  );
+
+function openOffices() {
+  if (!canSwitchOffice()) return;
+  openSheet(t('remote.switchOffice'), () =>
+    officeCwds().map((cwd) => {
+      const waiting = agentsIn(cwd).filter(needsYou).length;
+      return sheetItem(
+        el('span', { class: 'office-mark', 'aria-hidden': 'true', text: (officeLabel(cwd) || '?').slice(0, 2).toLowerCase() }),
+        officeLabel(cwd),
+        () => {
+          closeOverlay();
+          switchOffice(cwd);
+        },
+        { cls: cwd === currentCwd ? 'on' : '', end: el('span', { class: `count${waiting ? ' urgent' : ''}`, text: String(waiting || agentsIn(cwd).length) }) },
+      );
+    }),
+  );
+}
+
+// ---------- Tab bar ----------
+// Team, the first extensions of the menu's order, and the menu with everything else, where the
+// thumb reaches. The tabs share one step of the history: back from any of them is the team.
+
+const TAB_EXTENSIONS = 3;
+
+function goTab(next) {
+  if (next.name === route.name && next.id === route.id && isTopScreen(route)) return window.scrollTo({ top: 0, behavior: 'smooth' });
+  if (next.name === 'home') return route.overHome && !overlayEntry ? history.back() : go(next, { replace: true, scroll: homeScroll });
+  const overHome = route.name === 'home' || (!!route.overHome && !overlayEntry);
+  go({ ...next, overHome }, { push: route.name === 'home', replace: route.name !== 'home' });
+}
+
+function paintTabs() {
+  const show = started && isTopScreen(route);
+  tabsEl.classList.toggle('hidden', !show);
+  if (!show) return;
+  const waiting = state ? agentsIn(currentCwd).filter(needsYou).length : 0;
+  const exts = orderedExtensions().filter((x) => x.phone).slice(0, TAB_EXTENSIONS);
+  const tab = (icon, label, on, onclick, mark = null) =>
+    el('button', { type: 'button', class: `tab${on ? ' on' : ''}`, 'aria-current': on ? 'page' : null, onclick }, el('span', { class: 'tab-icon' }, icon, mark), el('span', { class: 'tab-label', text: label }));
+  const isExt = (x) => route.name === 'ext' && route.id === x.id;
+  const inMenu = route.name === 'manage' || (route.name === 'ext' && !exts.some(isExt));
+  const hotInMenu = orderedExtensions().some((x) => !exts.includes(x) && summaries.get(x.id)?.hot);
+  fill(
+    tabsEl,
+    tab(svgIcon(ICONS.team), t('remote.team'), route.name === 'home', () => goTab({ name: 'home' }), waiting ? el('span', { class: 'tab-count', text: String(waiting) }) : null),
+    exts.map((x) => tab(extIcon(x, 'tab-ext'), x.name, isExt(x), () => goTab({ name: 'ext', id: x.id }), summaries.get(x.id)?.hot ? el('span', { class: 'tab-dot' }) : null)),
+    tab(svgIcon(ICONS.more), t('remote.more'), inMenu, openDrawer, hotInMenu ? el('span', { class: 'tab-dot' }) : null),
+  );
 }
 
 // Routes saved by an older page (offices, office tabs, cards...) start at home.
 const KNOWN_ROUTES = new Set(['home', 'ext', 'manage', 'agent', 'form']);
-window.addEventListener('popstate', (ev) => go(KNOWN_ROUTES.has(ev.state?.name) ? ev.state : { name: 'home' }, { push: false }));
+window.addEventListener('popstate', (ev) => {
+  if (ignorePops) return void ignorePops--;
+  if (overlayEntry) {
+    overlayEntry = false;
+    return hideOverlay();
+  }
+  const next = KNOWN_ROUTES.has(ev.state?.name) ? ev.state : { name: 'home' };
+  go(next, { push: false, scroll: next.name === 'home' ? homeScroll : 0 });
+});
 backBtn.addEventListener('click', () => history.back());
 
 // The button on the right of the top bar: hire on the office screen, whatever an extension sets
@@ -231,8 +409,6 @@ function setTopActions(list) {
   topActionsEl.classList.toggle('hidden', !buttons.length);
   return buttons;
 }
-navBtn.addEventListener('click', () => (drawerOpen ? closeDrawer() : openDrawer()));
-
 const agentById = (id) => state?.agents.find((a) => a.id === id);
 
 // ---------- Elements ----------
@@ -261,7 +437,7 @@ function shortTokens(n) {
   return `${(n / 1e6).toFixed(n < 1e7 ? 1 : 0)}M`;
 }
 
-const spinner = () => el('div', { class: 'empty', text: '…' });
+const spinner = () => el('div', { class: 'empty' }, el('span', { class: 'spinner', role: 'progressbar' }));
 
 // Seniority from the model and the effort, the same math as the app (src/renderer/renderer.js).
 const MODEL_POINTS = { haiku: 0, sonnet: 2, opus: 3, fable: 4, '': 3 };
@@ -307,11 +483,13 @@ function statusLine(a) {
   return t('remote.idle');
 }
 
+// needs | working | reply | idle | away: the color of the dot on the photo and of the status.
+const stateOf = (a) => (!a.running ? 'away' : needsYou(a) ? 'needs' : a.attention === 'reply' ? 'reply' : isWorking(a) ? 'working' : 'idle');
+
 function badge(a) {
-  if (!a.running) return null;
-  if (needsYou(a)) return el('span', { class: 'badge urgent', text: a.attention === 'question' ? '🙋' : '✋' });
-  if (a.attention === 'reply') return el('span', { class: 'badge', text: '💬' });
-  return null;
+  if (needsYou(a)) return el('span', { class: 'badge urgent', 'aria-hidden': 'true', text: a.attention === 'question' ? '🙋' : '✋' });
+  if (a.running && a.attention === 'reply') return el('span', { class: 'badge', 'aria-hidden': 'true', text: '💬' });
+  return el('span', { class: 'chevron', 'aria-hidden': 'true' }, svgIcon(ICONS.chevron));
 }
 
 // ---------- Screen: the office ----------
@@ -327,16 +505,18 @@ function officeCwds() {
 const agentsIn = (cwd) => state.agents.filter((a) => a.cwd === cwd);
 
 function agentRow(a) {
+  const photo = avatar(a.appearance);
+  photo.append(el('i', { class: `state-dot ${stateOf(a)}` }));
   return el(
     'button',
-    { class: `agent${a.running ? '' : ' away'}${needsYou(a) ? ' urgent' : ''}`, type: 'button', onclick: () => go({ name: 'agent', id: a.id }) },
-    avatar(a.appearance),
+    { class: `agent ${stateOf(a)}`, type: 'button', onclick: () => go({ name: 'agent', id: a.id }) },
+    photo,
     el(
       'div',
       { class: 'agent-text' },
       el('div', { class: 'agent-name' }, el('span', { text: a.name }), a.profession ? el('span', { class: 'prof', text: a.profession }) : null),
-      el('div', { class: 'agent-status', text: statusLine(a) }),
-      a.task?.text ? el('div', { class: 'agent-task', text: `🏷 ${a.task.text}` }) : null,
+      a.running ? el('div', { class: 'agent-status', text: needsYou(a) ? statusLine(a).replace(/^\S+ /, '') : statusLine(a) }) : null,
+      a.task?.text ? el('div', { class: 'agent-tag', text: a.task.text }) : null,
     ),
     badge(a),
   );
@@ -346,40 +526,49 @@ function renderHome() {
   if (route.name !== 'home') return;
   if (!state) return view.replaceChildren(spinner());
   const cwd = currentCwd;
-  titleEl.textContent = officeLabel(cwd) || 'Mini Office';
+  setTitle(officeLabel(cwd) || 'Mini Office');
   if (!cwd) return fill(view, pushCard(), el('div', { class: 'empty', text: t('remote.noOffices') }));
   const list = agentsIn(cwd);
   const urgent = list.filter(needsYou);
-  // Who is working first, then who is free, then who is away.
-  const rank = (a) => (isWorking(a) ? 0 : a.running ? 1 : 2);
-  const rest = list.filter((a) => !needsYou(a)).sort((x, y) => rank(x) - rank(y));
+  // Who is working first, then who is free. Who is away goes last, on its own.
+  const here = list.filter((a) => a.running && !needsYou(a)).sort((x, y) => Number(isWorking(y)) - Number(isWorking(x)));
+  const away = list.filter((a) => !a.running);
   const elsewhere = officeCwds()
     .filter((c) => c !== cwd)
     .map((c) => [c, agentsIn(c).filter(needsYou).length])
     .filter(([, n]) => n);
+  // What is going on in the extensions (a workflow running, cards to review).
+  const hot = orderedExtensions().filter((x) => x.phone && summaries.get(x.id)?.hot);
+  const group = (title, items, cls = '') => (items.length ? el('section', { class: `group${cls}` }, el('h2', { text: `${title} · ${items.length}` }), items.map(agentRow)) : null);
   fill(
     view,
-    pushCard(),
-    urgent.length ? el('section', { class: 'group urgent' }, el('h2', { text: `${t('remote.needYouTitle')} · ${urgent.length}` }), urgent.map(agentRow)) : null,
-    elsewhere.length
+    pushState === 'on' ? null : pushCard(),
+    group(t('remote.needYouTitle'), urgent, ' urgent'),
+    elsewhere.length || hot.length
       ? el(
           'div',
           { class: 'elsewhere' },
-          elsewhere.map(([c, n]) =>
-            el('button', { type: 'button', class: 'pill urgent', onclick: () => switchOffice(c), text: `${officeLabel(c)} · ${t('remote.officeWaiting', { count: n })}` }),
-          ),
+          elsewhere.map(([c, n]) => el('button', { type: 'button', class: 'pill urgent', onclick: () => switchOffice(c), text: `${officeLabel(c)} · ${t('remote.officeWaiting', { count: n })}` })),
+          hot.map((x) => el('button', { type: 'button', class: 'pill hot', onclick: () => goTab({ name: 'ext', id: x.id }) }, extIcon(x, 'pill-icon'), el('span', { text: summaries.get(x.id).text }))),
         )
       : null,
-    el('section', { class: 'group' }, el('h2', { text: `${t('remote.team')} · ${list.length}` }), rest.length || urgent.length ? rest.map(agentRow) : el('div', { class: 'empty', text: t('remote.noAgents') })),
+    group(t('remote.team'), here),
+    group(t('remote.away'), away),
+    list.length ? null : el('div', { class: 'empty', text: t('remote.noAgents') }),
   );
 }
 
+// The screen stays the same, now on the other office.
 function switchOffice(cwd) {
   setOffice(cwd);
-  if (route.name === 'home') {
-    closeDrawer();
+  summaries.clear();
+  refreshSummaries();
+  if (route.name === 'ext' && !route.view) go({ name: 'ext', id: route.id, overHome: route.overHome }, { push: false });
+  else {
+    paintTabs();
     renderHome();
-  } else go({ name: 'home' }, { replace: isTopScreen(route) });
+    window.scrollTo(0, 0);
+  }
 }
 
 // ---------- Screen: one agent ----------
@@ -400,7 +589,7 @@ const isWorking = (a) => a.running && !needsYou(a) && !!a.activity && !RESTING.h
 
 // The agent screen has parts that change on every update and the text field, made once:
 // making the field again would close the phone keyboard in the middle of typing.
-let agentDom = null; // { id, running, head, chat, prompt, terminal, composer }
+let agentDom = null; // { id, running, head, chat, prompt, terminal, composer, live, actions, chatKey, promptKey }
 
 function buildAgentDom(a) {
   stopVoice();
@@ -411,9 +600,11 @@ function buildAgentDom(a) {
   const parts = [chat, prompt, terminal];
   // Photo, name, profession, status and Terminal go on the top bar, next to back.
   document.querySelector('.top .agent-head')?.remove();
-  titleEl.classList.add('hidden');
-  topBar.append(head);
+  titleBtn.classList.add('hidden');
+  topBar.insertBefore(head, offlineEl);
   let composer = null;
+  let live = null;
+  let actions = null;
   tray = null;
   if (a.running) {
     composer = el('textarea', {
@@ -433,15 +624,17 @@ function buildAgentDom(a) {
     composer.addEventListener('blur', keepAwake);
     const picker = el('input', { type: 'file', multiple: true, class: 'hidden', onchange: (ev) => pickFiles(ev.target) });
     tray = el('div', { class: 'attach-tray' });
-    const shortcuts = el('div', { class: 'shortcuts hidden' });
-    agentShortcuts(a, shortcuts);
+    live = el('div', { class: 'live hidden' });
+    actions = iconButton('actions-btn hidden', ICONS.bolt, t('remote.actions'), openActions);
     parts.push(
       el(
         'div',
         { class: 'composer-bar' },
-        shortcuts,
+        live,
         tray,
         picker,
+        iconButton('to-latest', ICONS.down, t('remote.toLatest'), () => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'smooth' })),
+        actions,
         el(
           'div',
           { class: 'composer-field' },
@@ -460,7 +653,10 @@ function buildAgentDom(a) {
   view.classList.add('chat-view');
   document.body.classList.toggle('with-composer', !!composer);
   view.replaceChildren(...parts);
-  agentDom = { id: a.id, running: a.running, head, chat, prompt, terminal, composer };
+  agentDom = { id: a.id, running: a.running, head, chat, prompt, terminal, composer, live, actions, chatKey: '', promptKey: '' };
+  if (agentActions.agentId !== a.id) agentActions = { agentId: a.id, items: [] };
+  paintActions();
+  refreshActions();
   barObserver.disconnect();
   if (composer) barObserver.observe(composer.parentElement);
   growComposer();
@@ -473,8 +669,28 @@ const ICONS = {
   mic: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 15a3.5 3.5 0 0 0 3.5-3.5v-6a3.5 3.5 0 1 0-7 0v6A3.5 3.5 0 0 0 12 15Zm6.5-3.5a1 1 0 1 0-2 0 4.5 4.5 0 0 1-9 0 1 1 0 1 0-2 0 6.5 6.5 0 0 0 5.5 6.42V20H9a1 1 0 1 0 0 2h6a1 1 0 1 0 0-2h-2v-2.08a6.5 6.5 0 0 0 5.5-6.42Z"/></svg>',
   send: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3.4 20.4 21 12 3.4 3.6l-.01 6.53L15 12 3.39 13.87Z"/></svg>',
   dots: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="2" fill="currentColor"/><circle cx="12" cy="12" r="2" fill="currentColor"/><circle cx="12" cy="19" r="2" fill="currentColor"/></svg>',
+  bolt: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" d="M13 2.8 5 13.6h6l-1 7.6 8-10.8h-6z"/></svg>',
+  play: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M8 5.3v13.4a.8.8 0 0 0 1.2.7l10.6-6.7a.8.8 0 0 0 0-1.4L9.2 4.6a.8.8 0 0 0-1.2.7Z"/></svg>',
+  stop: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="6.5" width="11" height="11" rx="2" fill="currentColor"/></svg>',
+  close: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="m6 6 12 12M18 6 6 18"/></svg>',
+  back: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="m15 5-7 7 7 7"/></svg>',
+  chevron: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m9 6 6 6-6 6"/></svg>',
+  down: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m6 9 6 6 6-6"/></svg>',
+  team: '<svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="9" cy="8.5" r="3.5"/><path d="M2.8 19.5c.5-3.4 3-5.3 6.2-5.3s5.7 1.9 6.2 5.3M15.8 5.3a3.5 3.5 0 0 1 0 6.4M18 14.7c1.8.8 2.9 2.5 3.2 4.8"/></g></svg>',
+  more: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M4 7h16M4 12h16M4 17h16"/></svg>',
+  edit: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="m4 20 1-4.2L16.2 4.6a1.7 1.7 0 0 1 2.4 0l.8.8a1.7 1.7 0 0 1 0 2.4L8.2 19z"/></svg>',
+  terminal: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="m5 7 5 5-5 5M12.5 17.5H19"/></svg>',
+  chat: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M4 5h16v11H10l-4 3.5V16H4z"/></svg>',
+  exit: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M10 4H5v16h5M14 8l4 4-4 4M18 12H9.5"/></svg>',
+  grid: '<svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><path stroke-linecap="round" d="M16.8 13.8v6M13.8 16.8h6"/></g></svg>',
   clip: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m21 11.5-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l8.6-8.6a3.7 3.7 0 0 1 5.2 5.2l-8.6 8.6a1.8 1.8 0 0 1-2.6-2.6l7.9-7.9"/></svg>',
 };
+
+function svgIcon(svg, cls = 'glyph') {
+  const box = el('span', { class: cls });
+  box.innerHTML = svg;
+  return box;
+}
 
 function iconButton(cls, svg, label, onclick) {
   const b = el('button', { type: 'button', class: cls, 'aria-label': label, title: label, onclick });
@@ -550,27 +766,59 @@ window.visualViewport?.addEventListener('scroll', placeOverKeyboard);
 
 const nearBottom = () => window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 80;
 
+// The button to the end of the chat shows while you read further up.
+const paintToLatest = () => document.body.classList.toggle('reading-up', !!agentDom?.composer && !nearBottom());
+window.addEventListener('scroll', paintToLatest, { passive: true });
+
 function timeOf(at) {
   if (!at) return '';
   const d = new Date(at);
   return Number.isNaN(d.getTime()) ? '' : d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
-// Light Markdown: ``` blocks become code, `bits` become code, and **bold**.
+// `bits` become code, **bold**, and addresses become links.
+function richLine(line) {
+  return line
+    .split(/(`[^`\n]+`|\*\*[^*\n]+\*\*|\[[^\]\n]+\]\(https?:\/\/[^\s)]+\)|https?:\/\/[^\s<>`*]+)/)
+    .filter(Boolean)
+    .flatMap((bit) => {
+      if (/^`[^`]+`$/.test(bit)) return el('code', { text: bit.slice(1, -1) });
+      if (/^\*\*[^*]+\*\*$/.test(bit)) return el('strong', { text: bit.slice(2, -2) });
+      const named = bit.match(/^\[([^\]]+)\]\((https?:.+)\)$/);
+      if (named) return el('a', { href: named[2], target: '_blank', rel: 'noopener noreferrer', text: named[1] });
+      if (/^https?:\/\//.test(bit)) {
+        const url = bit.replace(/[.,;:!?)\]'"]+$/, ''); // the sentence's punctuation is not the address's
+        return [el('a', { href: url, target: '_blank', rel: 'noopener noreferrer', text: url }), document.createTextNode(bit.slice(url.length))];
+      }
+      return document.createTextNode(bit);
+    });
+}
+
+// Light Markdown: ``` blocks become code, and lists and titles get their look. The other lines
+// stay as text (the box shows the line breaks).
 function richText(text) {
   const out = [];
-  const parts = text.split(/```[^\n]*\n?/);
-  parts.forEach((part, i) => {
-    if (i % 2 === 1) {
-      out.push(el('pre', { class: 'code', text: part.replace(/\n$/, '') }));
-      return;
+  text.split(/```[^\n]*\n?/).forEach((part, i) => {
+    if (i % 2 === 1) return void out.push(el('pre', { class: 'code', text: part.replace(/\n$/, '') }));
+    let plain = [];
+    const flush = () => {
+      // The blocks have their own space: no empty lines around them.
+      const lines = plain.join('\n').replace(/^\n+|\n+$/g, '');
+      if (lines) out.push(el('div', { class: 'md-p' }, lines.split('\n').flatMap((l, n) => (n ? [document.createTextNode('\n'), ...richLine(l)] : richLine(l)))));
+      plain = [];
+    };
+    for (const line of part.split('\n')) {
+      const title = line.match(/^#{1,6}\s+(.+)$/);
+      const item = line.match(/^(\s*)([-*•]|\d{1,3}[.)])\s+(.+)$/);
+      if (title) {
+        flush();
+        out.push(el('div', { class: 'md-h' }, richLine(title[1])));
+      } else if (item) {
+        flush();
+        out.push(el('div', { class: `md-li${item[1].length > 1 ? ' deep' : ''}` }, el('span', { class: 'md-mark', text: /\d/.test(item[2]) ? item[2] : '•' }), el('span', { class: 'md-item' }, richLine(item[3]))));
+      } else plain.push(line);
     }
-    for (const bit of part.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/)) {
-      if (!bit) continue;
-      if (bit.startsWith('`') && bit.endsWith('`') && bit.length > 2) out.push(el('code', { text: bit.slice(1, -1) }));
-      else if (bit.startsWith('**') && bit.endsWith('**') && bit.length > 4) out.push(el('strong', { text: bit.slice(2, -2) }));
-      else out.push(document.createTextNode(bit));
-    }
+    flush();
   });
   return out;
 }
@@ -587,6 +835,17 @@ function bubble(m) {
   );
 }
 
+// "today", "yesterday" or the date, in the page's language.
+function dayOf(at) {
+  const d = new Date(at);
+  if (Number.isNaN(d.getTime())) return '';
+  const midnight = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const days = Math.round((midnight(d) - midnight(new Date())) / 86400000);
+  const lang = document.documentElement.lang || undefined;
+  if (days === 0 || days === -1) return new Intl.RelativeTimeFormat(lang, { numeric: 'auto' }).format(days, 'day');
+  return d.toLocaleDateString(lang, { day: 'numeric', month: 'long' });
+}
+
 function renderChat(a) {
   const { chat } = agentDom;
   const messages = detail.chat || [];
@@ -594,14 +853,27 @@ function renderChat(a) {
   const said = new Set(messages.filter((m) => m.role === 'user').map((m) => m.text.trim()));
   pendingSent = pendingSent.filter((p) => !said.has(p.text));
   const all = [...messages, ...pendingSent.map((p) => ({ role: 'user', text: p.text, pending: true }))];
-  const items = all.map(bubble);
-  if (isWorking(a)) {
+  const typing = isWorking(a) ? `${a.activity.emoji || ''} ${a.activity.text || ''}`.trim() : null;
+  // The screen changes several times a second: the same chat is not built again (it would lose
+  // the text you are selecting).
+  const key = JSON.stringify([all, typing, thumbs.size]);
+  if (key === agentDom.chatKey) return;
+  agentDom.chatKey = key;
+  const items = [];
+  let day = '';
+  for (const m of all) {
+    const d = m.at ? dayOf(m.at) : day;
+    if (d !== day) items.push(el('div', { class: 'chat-day' }, el('span', { text: d })));
+    day = d;
+    items.push(bubble(m));
+  }
+  if (typing !== null) {
     items.push(
       el(
         'div',
         { class: 'msg theirs typing' },
         el('span', { class: 'dots' }, el('i'), el('i'), el('i')),
-        el('span', { class: 'typing-text', text: `${a.activity.emoji || ''} ${a.activity.text || ''}`.trim() }),
+        el('span', { class: 'typing-text', text: typing }),
       ),
     );
   }
@@ -656,51 +928,39 @@ function renderTerminal(a) {
 function toggleTerminal() {
   showTerminal = !showTerminal;
   storage((s) => s.setItem(TERMINAL_KEY, showTerminal ? '1' : '0'));
-  menuOpen = false;
   renderAgent();
   window.scrollTo(0, showTerminal ? 0 : document.documentElement.scrollHeight);
 }
 
-// The ⋮ menu next to the name. It stays open across screen updates (which rebuild the header).
-let menuOpen = false;
-
-function toggleMenu() {
-  menuOpen = !menuOpen;
-  renderAgent();
-}
-
-document.addEventListener('click', (ev) => {
-  if (!menuOpen || ev.target.closest('.agent-menu, .menu-btn')) return;
-  menuOpen = false;
-  renderAgent();
-});
-
-function agentMenu(a) {
-  const item = (text, onclick, cls = '') => el('button', { type: 'button', class: cls, onclick, text });
-  return [
-    iconButton(`menu-btn${menuOpen ? ' on' : ''}`, ICONS.dots, t('remote.menu'), toggleMenu),
-    menuOpen
-      ? el(
+// The ⋮ next to the name (or a tap on the name): who the agent is, and what you can do with it.
+function openAgentMenu() {
+  if (!detail) return;
+  openSheet(detail.agent.name, () => {
+    const a = detail?.agent;
+    if (!a) return [];
+    return [
+      el(
+        'div',
+        { class: 'about' },
+        avatar(a.appearance, 'avatar big'),
+        el(
           'div',
-          { class: 'agent-menu', role: 'menu' },
-          item(t('remote.editAgent'), () => go({ name: 'form', id: a.id })),
-          a.running ? item(showTerminal ? t('remote.chat') : t('remote.terminal'), toggleTerminal) : null,
-          a.running
-            ? item(t('remote.stop'), () => {
-                menuOpen = false;
-                renderAgent();
-                stopAgent();
-              }, 'danger')
-            : null,
-        )
-      : null,
-  ];
+          { class: 'agent-text' },
+          el('div', { text: [a.profession || a.office, seniority(a)].filter(Boolean).join(' · ') }),
+          a.task?.text ? el('div', { class: 'agent-tag', text: a.task.text }) : null,
+          detail.usage?.all.tokens ? el('div', { class: 'muted about-usage', text: t('remote.usage', { today: shortTokens(detail.usage.today.tokens), week: shortTokens(detail.usage.week.tokens) }) }) : null,
+        ),
+      ),
+      a.running ? sheetItem(svgIcon(showTerminal ? ICONS.chat : ICONS.terminal), showTerminal ? t('remote.chat') : t('remote.terminal'), () => fromSheet(toggleTerminal)) : null,
+      sheetItem(svgIcon(ICONS.edit), t('remote.editAgent'), () => fromSheet(() => go({ name: 'form', id: a.id }))),
+      a.running ? sheetItem(svgIcon(ICONS.exit), t('remote.stop'), () => fromSheet(stopAgent), { cls: 'danger' }) : null,
+    ];
+  });
 }
 
 function renderAgent() {
   if (route.name !== 'agent' || !detail) return;
   const a = detail.agent;
-  titleEl.textContent = a.name;
   const fresh = !agentDom || agentDom.id !== a.id || agentDom.running !== a.running || !agentDom.head.isConnected;
   if (fresh) buildAgentDom(a);
   const stick = fresh || nearBottom();
@@ -712,19 +972,15 @@ function renderAgent() {
   view.classList.toggle('terminal-mode', terminalMode);
   fill(
     head,
-    photo,
     el(
-      'div',
-      { class: 'agent-text' },
-      el('div', { class: 'agent-name', text: a.name }),
-      el('div', { class: 'agent-role', text: [a.profession || a.office, seniority(a)].filter(Boolean).join(' · ') }),
-      el('div', { class: 'agent-status', text: statusLine(a) }),
-      detail.usage?.all.tokens
-        ? el('div', { class: 'agent-task', text: t('remote.usage', { today: shortTokens(detail.usage.today.tokens), week: shortTokens(detail.usage.week.tokens) }) })
-        : null,
+      'button',
+      { type: 'button', class: 'agent-who', onclick: openAgentMenu },
+      photo,
+      el('span', { class: 'agent-text' }, el('span', { class: 'agent-name', text: a.name }), el('span', { class: `agent-status ${stateOf(a)}`, text: statusLine(a) })),
     ),
-    agentMenu(a),
+    iconButton('menu-btn', ICONS.dots, t('remote.menu'), openAgentMenu),
   );
+  repaintSheet();
 
   renderChat(a);
 
@@ -742,28 +998,53 @@ function renderAgent() {
         ? el('section', { class: 'group' }, el('h2', { text: t('remote.recentTasks') }), el('ul', { class: 'tasks' }, detail.tasks.map((x) => el('li', { text: x.text }))))
         : null,
     );
+    agentDom.promptKey = '';
     renderTerminal(a);
   } else {
     composer.placeholder = a.waiting ? t('remote.typeAnswer') : t('remote.typeTask', { name: a.name });
-    const tool =
-      // A question's input is the same text as the options below, as raw JSON.
-      detail.tool && (detail.menu || a.waiting) && !(detail.menu && detail.tool.tool === 'AskUserQuestion')
-        ? el('div', { class: 'tool-box' }, el('div', { class: 'tool-name', text: detail.tool.tool }), detail.tool.detail ? el('code', { text: detail.tool.detail }) : null)
-        : null;
-    const menu = detail.menu
-      ? el(
-          'div',
-          { class: 'menu-box' },
-          detail.menu.question ? el('div', { class: 'menu-q', text: detail.menu.question }) : null,
-          detail.menu.options.map(optionButton),
-          el('button', { type: 'button', class: 'option cancel', onclick: () => sendKey('esc'), text: t('remote.cancelEsc') }),
-        )
-      : null;
-    prompt.replaceChildren(...[tool, menu].filter(Boolean));
+    // Built again only when it changed: a tap in the middle of an update would be lost.
+    const key = JSON.stringify([detail.menu, detail.tool, a.waiting, a.attention]);
+    if (key !== agentDom.promptKey) {
+      agentDom.promptKey = key;
+      fill(prompt, toolBox(a), menuBox());
+    }
     renderTerminal(a);
   }
 
   if (stick && !terminalMode) window.scrollTo(0, document.documentElement.scrollHeight);
+}
+
+// What the agent wants to run. A question comes as raw JSON, with the same text as the options:
+// without the options on the screen, only the question is shown, with the way to the terminal.
+function toolBox(a) {
+  const { tool, menu } = detail;
+  if (!tool || !(menu || a.waiting)) return null;
+  if (tool.tool !== 'AskUserQuestion')
+    return el('div', { class: 'tool-box' }, el('div', { class: 'tool-name', text: tool.tool }), tool.detail ? el('code', { text: tool.detail }) : null);
+  if (menu) return null;
+  let questions = [];
+  try {
+    questions = JSON.parse(tool.detail).questions.map((q) => String(q.question || '')).filter(Boolean);
+  } catch {} // a long one is cut on the way
+  return el(
+    'div',
+    { class: 'tool-box' },
+    el('div', { class: 'tool-name', text: t('remote.hasQuestion') }),
+    questions.map((q) => el('div', { class: 'menu-q', text: q })),
+    showTerminal ? null : el('button', { type: 'button', class: 'link', onclick: toggleTerminal, text: t('remote.seeTerminal') }),
+  );
+}
+
+function menuBox() {
+  const { menu } = detail;
+  if (!menu) return null;
+  return el(
+    'div',
+    { class: 'menu-box' },
+    menu.question ? el('div', { class: 'menu-q', text: menu.question }) : null,
+    menu.options.map(optionButton),
+    el('button', { type: 'button', class: 'option cancel', onclick: () => sendKey('esc'), text: t('remote.cancelEsc') }),
+  );
 }
 
 // One option of the open menu. In a multiple-choice question a tap ticks it, and the submit row
@@ -777,7 +1058,7 @@ function optionButton(o) {
   const label = o.other ? t('remote.otherAnswer') : o.label;
   const onclick = (ev) => (o.other ? agentDom.composer.focus() : choose(o.n, ev.currentTarget));
   if (o.checked === undefined) {
-    return el('button', { type: 'button', class: `option${selected}${/^no\b/i.test(o.label) ? ' no' : ''}`, onclick, text: `${o.n}. ${label}` });
+    return el('button', { type: 'button', class: `option${selected}${/^no\b/i.test(o.label) ? ' no' : ''}`, onclick }, el('span', { class: 'option-n', text: String(o.n) }), el('span', { text: label }));
   }
   return el(
     'button',
@@ -790,6 +1071,7 @@ function optionButton(o) {
 async function choose(n, button) {
   button.disabled = true;
   await act(`/api/agents/${route.id}/choose`, { option: n });
+  if (agentDom) agentDom.promptKey = ''; // the button comes back if the same menu is still open
   loadDetail();
 }
 
@@ -1360,6 +1642,7 @@ async function disablePush() {
   pushEndpoint = '';
   pushState = 'off';
   renderHome();
+  paintDrawer();
 }
 
 const testPush = () => act('/api/push/test', { endpoint: pushEndpoint }, t('remote.pushTestSent'));
@@ -1392,47 +1675,37 @@ function buildStamp() {
   return el('div', { class: 'build-stamp', text: t('remote.build', { time: build?.commit ? `${time} · ${build.commit}` : time }) });
 }
 
-// ---------- Side menu ----------
-// The office (switch it here), the team, and every extension the computer runs: the ones with a
-// phone screen open it, the others show as "only on the computer". A search finds one fast.
+// ---------- Menu ----------
+// Every extension the computer runs: the ones with a phone screen open it, the others show as
+// "only on the computer". A search finds one fast. The notifications and Manage are here too.
 
 let drawerOpen = false;
-let officesOpen = false;
 let drawerQuery = '';
 let drawerSearch = null; // the search field, kept so the keyboard stays up while typing
 const summaries = new Map(); // extension id -> short text from its summary()
 
-const ICON_MENU = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M4 7h16M4 12h16M4 17h16"/></svg>';
-navBtn.innerHTML = `${ICON_MENU}<span class="nav-dot hidden"></span>`;
-
-// The dot on the menu button: someone in any office is waiting for you.
-function paintNavDot() {
-  navBtn.querySelector('.nav-dot')?.classList.toggle('hidden', !state?.agents.some(needsYou));
-}
-
 function openDrawer() {
   if (drawerOpen) return;
+  hideOverlay();
+  pushOverlayEntry();
   drawerOpen = true;
-  officesOpen = false;
   drawerQuery = '';
   drawerSearch = null;
-  document.body.classList.add('drawer-open');
+  document.body.classList.add('overlay-open');
   paintDrawer();
   drawerEl.classList.remove('hidden');
   requestAnimationFrame(() => drawerEl.classList.add('open'));
   refreshSummaries();
 }
 
-function closeDrawer() {
-  if (!drawerOpen) return;
+function hideDrawer() {
   drawerOpen = false;
-  document.body.classList.remove('drawer-open');
   drawerEl.classList.remove('open');
   drawerEl.classList.add('hidden');
 }
 
 document.addEventListener('keydown', (ev) => {
-  if (ev.key === 'Escape' && drawerOpen) closeDrawer();
+  if (ev.key === 'Escape' && (drawerOpen || sheetPaint)) closeOverlay();
 });
 
 function extIcon(item, cls = 'ext-icon') {
@@ -1440,39 +1713,6 @@ function extIcon(item, cls = 'ext-icon') {
   if (item.iconData) box.append(el('img', { src: item.iconData, alt: '' }));
   else box.textContent = item.icon || (item.name || '?').slice(0, 1).toUpperCase();
   return box;
-}
-
-function drawerOffice() {
-  const cwds = officeCwds();
-  const waitingIn = (cwd) => agentsIn(cwd).filter(needsYou).length;
-  const head = el(
-    'button',
-    { type: 'button', class: 'office-switch', 'aria-expanded': String(officesOpen), onclick: () => ((officesOpen = !officesOpen), paintDrawer()) },
-    el('span', { class: 'office-mark', text: (officeLabel(currentCwd) || '?').slice(0, 2).toLowerCase() }),
-    el(
-      'span',
-      { class: 'office-switch-text' },
-      el('span', { class: 'office-switch-name', text: officeLabel(currentCwd) || t('remote.noOffices') }),
-      el('span', { class: 'office-switch-sub', text: t('remote.officeSub', { count: currentCwd ? agentsIn(currentCwd).length : 0 }) }),
-    ),
-    cwds.length > 1 ? el('span', { class: 'office-switch-caret', text: officesOpen ? '▴' : '▾' }) : null,
-  );
-  const list =
-    officesOpen && cwds.length > 1
-      ? el(
-          'div',
-          { class: 'office-list' },
-          cwds.map((cwd) =>
-            el(
-              'button',
-              { type: 'button', class: `drawer-item${cwd === currentCwd ? ' on' : ''}`, onclick: () => switchOffice(cwd) },
-              el('span', { class: 'drawer-label', text: officeLabel(cwd) }),
-              waitingIn(cwd) ? el('span', { class: 'count urgent', text: String(waitingIn(cwd)) }) : el('span', { class: 'count', text: String(agentsIn(cwd).length) }),
-            ),
-          ),
-        )
-      : null;
-  return [head, list];
 }
 
 function drawerExtensions() {
@@ -1498,7 +1738,7 @@ function drawerExtensions() {
     const sub = summaries.get(x.id);
     return el(
       'button',
-      { type: 'button', class: `drawer-item ext${on ? ' on' : ''}`, onclick: () => go({ name: 'ext', id: x.id }, { replace: isTopScreen(route) && route.name !== 'home' }) },
+      { type: 'button', class: `drawer-item ext${on ? ' on' : ''}`, onclick: () => goTab({ name: 'ext', id: x.id }) },
       extIcon(x),
       el('span', { class: 'drawer-text' }, el('span', { class: 'drawer-label', text: x.name }), sub ? el('span', { class: `drawer-sub${sub.hot ? ' hot' : ''}`, text: sub.text }) : null),
     );
@@ -1515,34 +1755,17 @@ function drawerExtensions() {
 function paintDrawer() {
   if (!drawerOpen) return;
   const hadFocus = document.activeElement === drawerSearch;
-  const waiting = state ? agentsIn(currentCwd).filter(needsYou).length : 0;
-  const onHome = route.name === 'home';
-  const scrim = el('button', { type: 'button', class: 'drawer-scrim', 'aria-label': t('remote.closeMenu'), onclick: closeDrawer });
+  const scrim = el('button', { type: 'button', class: 'drawer-scrim', tabindex: '-1', 'aria-label': t('remote.closeMenu'), onclick: closeOverlay });
   const aside = el(
     'aside',
     { class: 'drawer-panel', 'aria-label': t('remote.sideMenu') },
-    el(
-      'div',
-      { class: 'drawer-head' },
-      el('div', { class: 'drawer-office' }, drawerOffice(), el('button', { type: 'button', class: 'drawer-close', 'aria-label': t('remote.closeMenu'), onclick: closeDrawer, text: '✕' })),
-      el(
-        'button',
-        { type: 'button', class: `drawer-item${onHome ? ' on' : ''}`, onclick: () => go({ name: 'home' }) },
-        el('span', { class: 'drawer-glyph', text: '👥' }),
-        el('span', { class: 'drawer-label', text: t('remote.team') }),
-        waiting ? el('span', { class: 'count urgent', text: String(waiting) }) : el('span', { class: 'count', text: String(state ? agentsIn(currentCwd).length : 0) }),
-      ),
-    ),
+    el('div', { class: 'sheet-head' }, el('h2', { text: t('remote.more') }), iconButton('sheet-close', ICONS.close, t('remote.closeMenu'), closeOverlay)),
     el('div', { class: 'drawer-body' }, drawerExtensions()),
     el(
       'div',
       { class: 'drawer-foot' },
-      el(
-        'button',
-        { type: 'button', class: `drawer-item${route.name === 'manage' ? ' on' : ''}`, onclick: () => go({ name: 'manage' }) },
-        el('span', { class: 'drawer-glyph', text: '⊞' }),
-        el('span', { class: 'drawer-label', text: t('remote.manageExtensions') }),
-      ),
+      pushState === 'on' ? pushCard() : null,
+      sheetItem(svgIcon(ICONS.grid), t('remote.manageExtensions'), () => goTab({ name: 'manage' }), { cls: route.name === 'manage' ? 'on' : '' }),
       buildStamp(),
     ),
   );
@@ -1575,8 +1798,18 @@ window.MiniOfficePhone = {
   },
 };
 
-const ORDER_KEY = 'mini-office-ext-order';
-const extOrder = () => storage((s) => JSON.parse(s.getItem(ORDER_KEY) || '[]')) || [];
+const ORDER_KEY = 'mini-office-ext-order-2';
+const OLD_ORDER_KEY = 'mini-office-ext-order'; // from before the tab bar
+const FIRST = ['workflows', 'tasks', 'notes']; // on the tab bar until another order is picked
+
+function extOrder() {
+  const read = (key) => storage((s) => JSON.parse(s.getItem(key) || 'null'));
+  const order = read(ORDER_KEY);
+  if (Array.isArray(order)) return order;
+  // The old order was only of the menu: Workflows keeps its place on the bar.
+  const old = read(OLD_ORDER_KEY);
+  return Array.isArray(old) && old.length ? ['workflows', ...old.filter((id) => id !== 'workflows')] : FIRST;
+}
 
 // The menu's order: the one picked in Manage, then the rest by name; phone screens first.
 function orderedExtensions() {
@@ -1605,10 +1838,10 @@ async function loadExtensions() {
     extStore = res.store || null;
     for (const id of [...extUi.keys()]) if (!extList.some((x) => x.id === id && x.phone)) dropExtUi(id);
     await Promise.all(extList.filter((x) => x.phone).map((x) => loadExtUi(x.id)));
-    if (drawerOpen) {
-      paintDrawer();
-      refreshSummaries();
-    }
+    paintTabs();
+    if (drawerOpen) paintDrawer();
+    refreshSummaries();
+    refreshActions();
     if (route.name === 'manage') renderManage();
     if (route.name === 'ext') {
       if (!extList.some((x) => x.id === route.id)) go({ name: 'home' }, { replace: true });
@@ -1747,7 +1980,7 @@ function extApi(id, session, cwd = null) {
     go: (name, params = {}) => go({ name: 'ext', id, cwd: office, view: String(name || ''), params }),
     replace: (name, params = {}) => go({ name: 'ext', id, cwd: office, view: String(name || ''), params }, { replace: true }),
     back: () => history.back(),
-    setTitle: (text) => live() && (titleEl.textContent = String(text ?? '')),
+    setTitle: (text) => live() && setTitle(String(text ?? '')),
     action: (opts) => live() && setHeaderAction(opts ? { label: opts.label, icon: opts.icon || '+', onclick: opts.onclick } : null),
     // Text buttons on the right of the top bar: [{ label, primary, disabled, onclick }]. null clears them.
     actions: (list) => (live() ? setTopActions(list) : []),
@@ -1799,7 +2032,7 @@ async function openExt(r) {
   const session = { id: r.id, listeners: [], leave: [], stale: false };
   extSession = session;
   if (r.cwd && r.cwd !== currentCwd && officeCwds().includes(r.cwd)) setOffice(r.cwd);
-  titleEl.textContent = extName(r.id);
+  setTitle(extName(r.id));
   view.replaceChildren(spinner());
   const entry = extUi.get(r.id) || (await loadExtUi(r.id));
   if (extSession !== session) return;
@@ -1815,66 +2048,158 @@ async function openExt(r) {
   }
 }
 
-// The short line under each extension in the menu ("2 to review").
-async function refreshSummaries() {
-  await Promise.all(
-    extList
-      .filter((x) => x.phone && extUi.get(x.id)?.def?.summary)
-      .map(async (x) => {
-        try {
-          const out = await extUi.get(x.id).def.summary(extApi(x.id, null));
-          const text = typeof out === 'string' ? out : out?.text;
-          if (text) summaries.set(x.id, { text: String(text).slice(0, 60), hot: !!out?.hot });
-          else summaries.delete(x.id);
-        } catch {
-          summaries.delete(x.id);
-        }
-      }),
-  );
-  paintDrawer();
+// The short line of each extension ("2 to review"): in the menu, and a hot one also marks its tab
+// and shows on the team's screen.
+async function loadSummary(x) {
+  const def = extUi.get(x.id)?.def;
+  if (!x.phone || !def?.summary) return;
+  const cwd = currentCwd;
+  let next = null;
+  try {
+    const out = await def.summary(extApi(x.id, null));
+    const text = typeof out === 'string' ? out : out?.text;
+    if (text) next = { text: String(text).slice(0, 60), hot: !!out?.hot };
+  } catch {}
+  if (cwd !== currentCwd) return; // the office changed meanwhile
+  if (next) summaries.set(x.id, next);
+  else summaries.delete(x.id);
 }
 
-// Buttons the extensions put above the agent's message box (ext agentActions(ext, agent)).
-async function agentShortcuts(a, box) {
+async function refreshSummaries(list = extList) {
+  if (!currentCwd) return;
+  await Promise.all(list.map(loadSummary));
+  paintTabs();
+  paintDrawer();
+  renderHome();
+}
+
+// An extension said something changed: its summary and its actions, at most twice a second.
+const changedExts = new Set();
+let changedTimer = null;
+function extChangedSoon(id) {
+  changedExts.add(id);
+  changedTimer ||= setTimeout(() => {
+    changedTimer = null;
+    const list = extList.filter((x) => changedExts.has(x.id));
+    changedExts.clear();
+    if (isTopScreen(route)) refreshSummaries(list);
+    if (list.some((x) => extUi.get(x.id)?.def?.agentActions)) refreshActions();
+  }, 500);
+}
+
+// ---------- The extensions' actions in an agent's chat ----------
+// Each extension's agentActions(ext, agent), behind the ⚡ next to the message box: a sheet with
+// one row per action. One that is running shows above the box, with its step and a stop button.
+
+const MAX_ACTIONS = 50;
+let agentActions = { agentId: '', items: [] };
+let actionsTurn = 0;
+
+async function refreshActions() {
+  const a = route.name === 'agent' && detail?.agent.running ? detail.agent : null;
+  if (!a) return;
+  const turn = ++actionsTurn;
   const lists = await Promise.all(
     orderedExtensions()
       .filter((x) => x.phone && extUi.get(x.id)?.def?.agentActions)
       .map(async (x) => {
         try {
           const list = await extUi.get(x.id).def.agentActions(extApi(x.id, null, a.cwd), { ...a });
-          return (Array.isArray(list) ? list : []).slice(0, 6).map((b) => ({ ...b, ext: x.id }));
+          return (Array.isArray(list) ? list : []).slice(0, MAX_ACTIONS).map((b) => ({ ...b, ext: x.id }));
         } catch {
           return [];
         }
       }),
   );
-  const buttons = lists.flat().filter((b) => b && b.label && typeof b.onclick === 'function');
-  if (!box.isConnected) return;
-  fill(
-    box,
-    buttons.map((b) =>
-      el('button', {
-        type: 'button',
-        class: `shortcut${b.tone ? ` ${b.tone}` : ''}`,
-        title: extName(b.ext),
-        onclick: async (ev) => {
-          ev.currentTarget.disabled = true;
-          try {
-            await b.onclick();
-          } catch (err) {
-            toast(err?.message || t('remote.err.failed'), true);
-          } finally {
-            if (ev.currentTarget) ev.currentTarget.disabled = false;
-          }
-        },
-        text: String(b.label).slice(0, 40),
-      }),
-    ),
-  );
-  box.classList.toggle('hidden', !buttons.length);
+  if (turn !== actionsTurn || route.name !== 'agent' || route.id !== a.id) return;
+  const items = lists.flat().filter((b) => b && b.label && typeof b.onclick === 'function');
+  // One that was running here ended: say how.
+  const before = agentActions.agentId === a.id ? agentActions.items : [];
+  for (const b of items) {
+    const was = before.find((x) => x.ext === b.ext && x.id && x.id === b.id);
+    if (was?.status?.state === 'running' && was.status.here && b.status && b.status.state !== 'running') toast(`${actionLabel(b)}: ${b.status.text}`, b.status.state === 'failed');
+  }
+  agentActions = { agentId: a.id, items };
+  paintActions();
+}
+
+// (the play sign some extensions put in the text is the row's own button here)
+const actionLabel = (b) => String(b.label).replace(/^▶\s*/, '').slice(0, 80);
+
+const actionsTitle = () => {
+  const ids = [...new Set(agentActions.items.map((b) => b.ext))];
+  return ids.length === 1 ? extName(ids[0]) : t('remote.actions');
+};
+
+async function runAction(fn) {
+  try {
+    await fn();
+  } catch (err) {
+    toast(err?.message || t('remote.err.failed'), true);
+  }
+}
+
+function paintActions() {
+  if (!agentDom?.composer) return;
+  const { actions, live } = agentDom;
+  const { items } = agentActions;
+  const running = items.filter((b) => b.status?.state === 'running' && b.status.here);
+  actions.classList.toggle('hidden', !items.length);
+  actions.classList.toggle('on', !!running.length);
+  actions.setAttribute('aria-label', actionsTitle());
+  actions.title = actionsTitle();
   const stick = nearBottom();
-  rootStyle.setProperty('--shortcuts-h', buttons.length ? `${box.offsetHeight}px` : '0px');
+  const [b] = running;
+  fill(
+    live,
+    b
+      ? [
+          el(
+            'button',
+            { type: 'button', class: 'live-main', onclick: openActions },
+            el('span', { class: 'live-dot' }),
+            el('span', { class: 'live-name', text: actionLabel(b) }),
+            el('span', { class: 'live-text', text: running.length > 1 ? `${b.status.text} · +${running.length - 1}` : b.status.text }),
+          ),
+          b.stop ? iconButton('live-stop', ICONS.stop, t('remote.stopAction', { name: actionLabel(b) }), () => runAction(b.stop)) : null,
+        ]
+      : [],
+  );
+  live.classList.toggle('hidden', !b);
+  rootStyle.setProperty('--shortcuts-h', b ? `${live.offsetHeight}px` : '0px');
   if (stick) window.scrollTo(0, document.documentElement.scrollHeight);
+  repaintSheet();
+}
+
+function openActions() {
+  agentDom?.composer?.blur();
+  refreshActions();
+  openSheet(actionsTitle(), () => {
+    const ids = [...new Set(agentActions.items.map((b) => b.ext))];
+    return ids.flatMap((id) => [ids.length > 1 ? el('h3', { class: 'sheet-group', text: extName(id) }) : null, ...agentActions.items.filter((b) => b.ext === id).map(actionRow)]);
+  });
+}
+
+function actionRow(b) {
+  const label = actionLabel(b);
+  const running = b.status?.state === 'running';
+  const run = () => fromSheet(() => runAction(b.onclick));
+  return el(
+    'div',
+    { class: `action-row${running ? ' running' : ''}` },
+    el(
+      'button',
+      { type: 'button', class: 'action-main', onclick: b.open ? () => fromSheet(() => runAction(b.open)) : running ? null : run },
+      el('span', { class: 'action-label', text: label }),
+      b.detail ? el('span', { class: 'action-detail', text: b.detail }) : null,
+      b.status ? el('span', { class: `action-status ${b.status.state}`, text: b.status.text }) : null,
+    ),
+    running
+      ? b.stop
+        ? iconButton('action-go stop', ICONS.stop, t('remote.stopAction', { name: label }), () => runAction(b.stop))
+        : null
+      : iconButton('action-go', ICONS.play, t('remote.runAction', { name: label }), run),
+  );
 }
 
 // ---------- Screen: manage extensions ----------
@@ -2115,8 +2440,9 @@ async function onReady() {
   document.documentElement.lang = hello.i18n.lang;
   speechLang = hello.i18n.lang;
   backBtn.setAttribute('aria-label', t('remote.back'));
-  navBtn.setAttribute('aria-label', t('remote.openMenu'));
-  navBtn.title = t('remote.openMenu');
+  backBtn.innerHTML = ICONS.back;
+  titleCaret.innerHTML = ICONS.down;
+  tabsEl.setAttribute('aria-label', t('remote.sideMenu'));
   // Opened from a notification tap (?agent=id): start on that agent, with the list behind it.
   const fromPush = new URLSearchParams(location.search).get('agent');
   history.replaceState(route, '', location.pathname);
@@ -2126,6 +2452,9 @@ async function onReady() {
   refreshAll();
   loadPush();
 }
+
+// (the bar shows only on the screens with tabs, so its height is read when it does)
+new ResizeObserver(() => rootStyle.setProperty('--tabs-h', `${tabsEl.offsetHeight}px`)).observe(tabsEl);
 
 MoLoader.onReady(onReady);
 MoLoader.onEvent(handleEvent);

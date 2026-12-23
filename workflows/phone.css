@@ -1,116 +1,307 @@
-/* Workflows on the phone (phone.js). Cards and buttons use the app's own classes. */
+/* Workflows on the phone (phone.js). Cards, groups and buttons use the app's own classes. */
 
-.wf-run {
-  cursor: default;
+/* ---------- The list ---------- */
+
+.workflows-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 8px;
+  padding: 4px 10px 4px 4px;
+  border-radius: 14px;
 }
 
-.wf-run.running {
+.workflows-card.running {
   border-color: var(--ok);
 }
 
-.wf-run.failed {
-  border-color: var(--danger);
-}
-
-.wf-run-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.wf-dot {
-  flex: none;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--muted);
-}
-
-.wf-dot.running,
-.wf-dot.done {
-  background: var(--ok);
-}
-
-.wf-dot.failed {
-  background: var(--danger);
-}
-
-.wf-name {
+.workflows-open {
   flex: 1;
   min-width: 0;
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  min-height: 60px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  padding: 9px 10px;
+  text-align: left;
+  background: none;
+  border: 0;
 }
 
-.wf-state {
-  flex: none;
+.workflows-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.workflows-meta,
+.workflows-state {
   font-size: 13px;
   color: var(--muted);
 }
 
-.wf-steps {
-  list-style: none;
-  margin: 10px 0 0;
-  padding: 0;
-}
-
-.wf-step-head {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  width: 100%;
-  padding: 6px 0;
-  text-align: left;
-  background: none;
-  border: 0;
-  border-radius: 0;
-  font-size: 14px;
-}
-
-.wf-step-icon {
-  flex: none;
-  width: 18px;
-  text-align: center;
-  color: var(--muted);
-}
-
-.wf-step.done .wf-step-icon {
+.workflows-state.running,
+.workflows-state.done {
   color: var(--ok);
 }
 
-.wf-step.running .wf-step-icon {
-  color: var(--ok);
-  animation: wf-pulse 1.2s ease-in-out infinite;
-}
-
-.wf-step.failed .wf-step-icon {
+.workflows-state.failed {
   color: var(--danger);
 }
 
-.wf-step-text {
+.workflows-go {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  color: var(--ok);
+  border-radius: 50%;
+}
+
+.workflows-go.stop {
+  color: var(--danger);
+}
+
+.workflows-go svg {
+  width: 24px;
+  height: 24px;
+}
+
+.workflows-progress {
+  flex: 1 0 100%;
+  display: flex;
+  gap: 4px;
+  padding: 2px 0 8px 10px;
+}
+
+.workflows-progress i {
+  flex: 1;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--active);
+}
+
+.workflows-progress .done,
+.workflows-progress .running {
+  background: var(--ok);
+}
+
+.workflows-progress .running {
+  animation: workflows-pulse 1.4s ease-in-out infinite;
+}
+
+.workflows-progress .failed {
+  background: var(--danger);
+}
+
+@keyframes workflows-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+/* ---------- One workflow ---------- */
+
+.workflows-one {
+  padding-bottom: 84px; /* the button at the bottom */
+}
+
+.workflows-about {
+  margin: 8px 0 0;
+  font-size: 14px;
+}
+
+.workflows-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 12px 14px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+}
+
+.workflows-status .workflows-progress {
+  padding: 2px 0 0;
+}
+
+.workflows-status-text {
   flex: 1;
   min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.workflows-status-text .muted {
+  font-size: 13px;
+}
+
+.workflows-status.running strong,
+.workflows-status.done strong {
+  color: var(--ok);
+}
+
+.workflows-status.failed strong {
+  color: var(--danger);
+}
+
+.workflows-people {
+  display: flex;
+  gap: 8px;
+  margin: 0 -16px;
+  padding: 2px 16px 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.workflows-people::-webkit-scrollbar {
+  display: none;
+}
+
+.workflows-person {
+  flex: none;
+  width: 84px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 9px 4px;
+  background: var(--panel);
+  border-radius: 14px;
+}
+
+.workflows-person.on {
+  border-color: var(--ok);
+  background: color-mix(in srgb, var(--ok) 12%, var(--panel));
+}
+
+.workflows-person.away .avatar {
+  opacity: 0.5;
+}
+
+.workflows-person-name {
+  max-width: 100%;
+  font-size: 13px;
+  font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.wf-step.pending .wf-step-text,
-.wf-step.skipped .wf-step-text {
+.workflows-person-away {
+  margin-top: -4px;
+  font-size: 11px;
   color: var(--muted);
 }
 
-.wf-step.running .wf-step-text {
+.workflows-form {
+  margin-top: 18px;
+  padding-bottom: 0;
+}
+
+.workflows-steps {
+  list-style: none;
+  margin: 0;
+  padding: 4px 12px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+}
+
+.workflows-step + .workflows-step {
+  border-top: 1px solid var(--border);
+}
+
+.workflows-step-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  width: 100%;
+  min-height: 46px;
+  padding: 11px 0;
+  text-align: left;
+  font-size: 14px;
+  background: none;
+  border: 0;
+  border-radius: 0;
+}
+
+.workflows-step-icon {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 24px;
+  text-align: center;
+  color: var(--muted);
+  background: var(--active);
+  border-radius: 50%;
+}
+
+.workflows-step.done .workflows-step-icon {
+  color: var(--bg);
+  background: var(--ok);
+}
+
+.workflows-step.failed .workflows-step-icon {
+  color: #fff;
+  background: var(--danger);
+}
+
+.workflows-step.running .workflows-step-icon {
+  color: var(--ok);
+  background: none;
+  box-shadow: inset 0 0 0 2px var(--ok);
+  animation: workflows-pulse 1.4s ease-in-out infinite;
+}
+
+.workflows-step-text {
+  flex: 1;
+  min-width: 0;
+  padding-top: 2px;
+  line-height: 1.4;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.workflows-step-text.open {
+  display: block;
+  white-space: pre-wrap;
+}
+
+.workflows-step-text.shell {
+  font: 13px/1.5 ui-monospace, Menlo, monospace;
+}
+
+.workflows-step.running .workflows-step-text {
   font-weight: 600;
 }
 
-.wf-output {
-  max-height: 240px;
+.workflows-step.skipped .workflows-step-text {
+  color: var(--muted);
+}
+
+.workflows-step-time {
+  flex: none;
+  padding-top: 3px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.workflows-output {
+  max-height: 260px;
   overflow: auto;
-  margin: 0 0 6px 28px;
-  padding: 8px 10px;
+  margin: 0 0 12px 36px;
+  padding: 9px 11px;
   font: 12px/1.45 ui-monospace, Menlo, monospace;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -118,28 +309,36 @@
   border-radius: 8px;
 }
 
-.wf-actions {
-  margin-top: 8px;
+/* Run and Stop, where the thumb is. */
+
+.workflows-foot {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: var(--kb, 0px);
+  z-index: 9;
+  padding: 10px 16px calc(10px + var(--safe-bottom, 0px));
+  background: var(--panel);
+  border-top: 1px solid var(--border);
 }
 
-.wf-row {
+.workflows-foot button {
   display: flex;
   align-items: center;
-  gap: 12px;
-  cursor: default;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 50px;
+  font-weight: 600;
+  border-radius: 14px;
 }
 
-.wf-row-text {
-  flex: 1;
-  min-width: 0;
+.workflows-foot svg {
+  width: 20px;
+  height: 20px;
 }
 
-.wf-row .card-title {
-  margin-bottom: 2px;
-}
-
-@keyframes wf-pulse {
-  50% {
-    opacity: 0.3;
-  }
+.workflows-foot .workflows-stop {
+  color: var(--danger);
+  border-color: var(--danger);
 }

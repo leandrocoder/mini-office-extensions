@@ -2,16 +2,23 @@
      route (the Remote extension's ui.js) and the loader (src/remote/loader.js) puts it in the
      body. Only the body's content. -->
 <header class="top">
-  <button id="nav" class="icon-btn nav-btn" type="button" aria-label="Menu"></button>
-  <button id="back" class="icon-btn hidden" type="button" aria-label="Back">‹</button>
-  <div id="title" class="title">Mini Office</div>
-  <button id="add" class="icon-btn add-btn hidden" type="button" aria-label="New agent">+</button>
+  <button id="back" class="icon-btn hidden" type="button" aria-label="Back"></button>
+  <button id="title-btn" class="title-btn" type="button">
+    <span class="title-line"><span id="title" class="title">Mini Office</span><span id="title-caret" class="title-caret hidden" aria-hidden="true"></span></span>
+    <span id="subtitle" class="subtitle"></span>
+  </button>
   <div id="top-actions" class="top-actions hidden"></div>
-  <span id="conn" class="conn" aria-live="polite"></span>
+  <button id="add" class="icon-btn add-btn hidden" type="button" aria-label="New agent">+</button>
+  <span id="conn" class="conn"></span>
+  <div id="offline" class="offline hidden" role="status"></div>
 </header>
+
+<main id="view"></main>
+
+<nav id="tabs" class="tabs hidden"></nav>
 
 <div id="drawer" class="drawer hidden"></div>
 
-<main id="view"></main>
+<div id="sheet" class="sheet hidden"></div>
 
 <div id="toast" class="toast hidden" role="status"></div>

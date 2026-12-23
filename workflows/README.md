@@ -9,9 +9,11 @@ Save terminal commands and requests to agents as steps, and run them with one cl
 - **Agent page**: the **Workflows** button next to the agent's name opens a menu with the workflows
   of their office. Click one to run it as that agent.
 - **Palette**: `⌘P` has **Run workflow: name** for every workflow.
-- **Phone**: the side menu has **Workflows**, with the runs step by step (tap a step for its output)
-  and a **Run** button. In an agent's chat, each workflow is a shortcut above the message box
-  that runs it as that agent.
+- **Phone**: **Workflows** is on the bar at the bottom, with what is running first. The round button
+  runs a workflow, or stops it. When it has a form, or runs as the current agent, the button opens
+  it first, to fill in the form and pick who runs it. A tap on the name shows the steps (tap one for
+  its output). In an agent's chat, the ⚡ next to the message box has the same list and runs as
+  that agent; while one runs, its step and a stop button stay above the box.
 
 ## Steps
 

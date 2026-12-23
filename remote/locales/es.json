@@ -101,7 +101,6 @@
   "remote.hired": "{name} fue contratado y está empezando",
   "remote.err.noOffice": "Esta oficina ya no está disponible.",
   "remote.err.noName": "Ponle un nombre al agente.",
-  "remote.openMenu": "Abrir el menú",
   "remote.closeMenu": "Cerrar el menú",
   "remote.sideMenu": "Menú",
   "remote.team": "Equipo",
@@ -112,7 +111,7 @@
   "remote.noExtensionMatch": "Ninguna extensión con ese nombre.",
   "remote.noExtensions": "Todavía no hay extensiones en la computadora.",
   "remote.manageExtensions": "Administrar extensiones",
-  "remote.manageHint": "Usa las flechas para cambiar el orden del menú. Activa, desactiva, actualiza o desinstala las extensiones aquí. Las extensiones sin pantalla en el celular funcionan solo en la computadora.",
+  "remote.manageHint": "Usa las flechas para cambiar el orden del menú. Las tres primeras con pantalla en el celular quedan en la barra de abajo. Activa, desactiva, actualiza o desinstala las extensiones aquí. Las extensiones sin pantalla en el celular funcionan solo en la computadora.",
   "remote.extFailed": "Esta extensión no se abrió en el celular.",
   "remote.official": "oficial",
   "remote.moveUp": "Subir",
@@ -197,5 +196,12 @@
   "desktop.askBody": "{name}, código {code}. Apruébalo en la pantalla de Remote.",
   "desktop.review": "Revisar",
   "desktop.inBrowser": "Estás usando Mini Office en un navegador. El acceso solo se administra en la computadora donde corre.",
-  "desktop.oldApp": "Actualiza Mini Office para usar esto."
+  "desktop.oldApp": "Actualiza Mini Office para usar esto.",
+  "remote.more": "Más",
+  "remote.switchOffice": "Cambiar de oficina",
+  "remote.actions": "Atajos",
+  "remote.runAction": "Ejecutar {name}",
+  "remote.stopAction": "Detener {name}",
+  "remote.toLatest": "Ir al último mensaje",
+  "remote.seeTerminal": "Ver en la terminal"
 }
