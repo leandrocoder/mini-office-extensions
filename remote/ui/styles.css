@@ -295,6 +295,7 @@ main {
   padding: 11px 12px;
   text-align: left;
   background: var(--panel);
+  border: 0;
   border-radius: 14px;
 }
 
@@ -303,8 +304,7 @@ main {
 }
 
 .agent.needs {
-  border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 9%, var(--panel));
+  background: color-mix(in srgb, var(--accent) 14%, var(--panel));
 }
 
 .avatar {

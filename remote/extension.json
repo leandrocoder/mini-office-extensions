@@ -1,7 +1,7 @@
 {
   "id": "remote",
   "name": "Remote",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "author": "Mini Office",
   "description": {
     "en": "Control your agents from your phone: see what they are doing, approve or deny requests, answer questions and send new tasks, by text or by voice, with notifications. Pairs with a QR code, works on Wi-Fi or mobile data, and the other extensions' phone screens come along. Or open the whole Mini Office, terminals included, in a browser on another computer.",
