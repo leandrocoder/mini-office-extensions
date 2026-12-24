@@ -484,7 +484,9 @@ The phone's own classes fit extension screens: `group` (a section, its `h2` is t
 `card`, `card-title`, `card-meta`, `empty`, `muted`, `pill`, `bubble-text`, buttons with `primary`,
 `small`, `link` and `danger`, and forms with `agent-form`, `field`, `form-actions` and
 `check-row`. The CSS variables are the same as the window's (`--bg`, `--panel`, `--border`,
-`--text`, `--muted`, `--accent`, `--ok`, `--danger`). Prefix your own classes with the
+`--text`, `--muted`, `--accent`, `--ok`, `--danger`). The phone has a dark and a light theme: use the
+variables, not fixed colors (`:root[data-theme='light']` is there for what they dont cover, and the
+`--syn-*` code colors are only set in the light one). Prefix your own classes with the
 extension's id so they dont clash with the app or other extensions.
 
 The phone page only runs scripts that come from the computer this way; it cannot load code from

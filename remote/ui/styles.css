@@ -10,9 +10,54 @@
   --accent: #d97757;
   --ok: #4fbf7a;
   --danger: #e5534b;
+  --link: #8ab4f8;
+  --sunken: #0f1012;
+  --code: rgba(255, 255, 255, 0.08);
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* The light theme (picked in the More menu, see Theme in app.js): the colors of the app's Mini
+   Office Light, with the cards white on the gray. The --syn-* are the code colors, only set here
+   like in the app: each extension keeps its own in the dark theme. */
+:root[data-theme='light'] {
+  color-scheme: light;
+  --bg: #f4f3f1;
+  --panel: #ffffff;
+  --border: #dedcd8;
+  --text: #2a2b30;
+  --muted: #686b75;
+  --hover: #eae8e5;
+  --active: #e6e3df;
+  --accent: #b95733;
+  --ok: #26804a;
+  --danger: #c0334a;
+  --link: #2460c4;
+  --sunken: #eae8e4;
+  --code: rgba(0, 0, 0, 0.06);
+  --syn-text: #2a2b30;
+  --syn-muted: #686b75;
+  --syn-keyword: #8f35b0;
+  --syn-string: #2b7a43;
+  --syn-number: #a85a0c;
+  --syn-function: #2460c4;
+  --syn-type: #8a6100;
+  --syn-property: #0d7784;
+  --syn-tag: #c0334a;
+  --syn-heading: #b95733;
+  --syn-link: #2460c4;
+  --syn-selection: #cfe0f7;
+}
+
+/* On the iPhone's Home Screen the clock and battery are always white: a dark strip under them. */
+[data-theme='light'] :is(.top, .drawer-panel) {
+  background: linear-gradient(#141517 var(--safe-top), var(--panel) var(--safe-top));
+}
+
+/* The extensions' icons are light strokes: they turn dark and keep their hue. */
+[data-theme='light'] :is(.ext-icon, .tab-ext, .pill-icon) img[src^='data:image/svg'] {
+  filter: invert(1) hue-rotate(180deg);
 }
 
 * {
@@ -644,7 +689,7 @@ main {
   height: calc(100dvh - var(--top-h, 60px) - var(--composer-h, 64px) - var(--shortcuts-h, 0px) - 190px);
   min-height: 160px;
   overflow: auto;
-  background: #0f1012;
+  background: var(--sunken);
   border: 1px solid var(--border);
   border-radius: 10px;
   font: 11px/1.35 Menlo, ui-monospace, monospace;
@@ -856,7 +901,7 @@ pre.code + * {
 
 .msg a,
 .bubble-text a {
-  color: #8ab4f8;
+  color: var(--link);
   overflow-wrap: anywhere;
 }
 
@@ -868,7 +913,7 @@ pre.code + * {
   font: 13px Menlo, ui-monospace, monospace;
   padding: 1px 4px;
   border-radius: 4px;
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--code);
 }
 
 .msg-text pre.code {
@@ -877,7 +922,8 @@ pre.code + * {
   overflow-x: auto;
   font: 12px/1.35 Menlo, ui-monospace, monospace;
   white-space: pre;
-  background: #0f1012;
+  color: var(--text);
+  background: var(--sunken);
   border-radius: 8px;
 }
 
@@ -1579,6 +1625,40 @@ body.overlay-open {
 .drawer-foot {
   padding: 8px 12px calc(8px + var(--safe-bottom));
   border-top: 1px solid var(--border);
+}
+
+.theme-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 52px;
+  padding: 4px 10px;
+}
+
+.theme-pick {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.theme-pick button {
+  min-height: 38px;
+  padding: 6px 14px;
+  font-size: 14px;
+  color: var(--muted);
+  background: none;
+  border: 0;
+  border-radius: 9px;
+}
+
+.theme-pick button.on {
+  color: var(--text);
+  font-weight: 600;
+  background: var(--active);
 }
 
 .drawer-foot .build-stamp {

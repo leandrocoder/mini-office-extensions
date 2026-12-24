@@ -17,6 +17,8 @@ how many phones are connected now.
 **Generate new code** swaps the access code: the phones paired with the old one are dropped right
 away, lose their notifications and need to scan the new QR code.
 
+The page has a dark and a light theme: **More → Theme**. Each phone keeps its own choice.
+
 What the phone page does (agents, menus, hiring, the extensions' screens) is described in the app's
 README, section Mobile.
 

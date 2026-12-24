@@ -38,6 +38,39 @@ function storage(fn) {
   }
 }
 
+// ---------- Theme ----------
+// Dark or light, picked in the More menu and kept on this phone. The colors are in styles.css.
+
+const THEME_KEY = 'mini-office-theme';
+const THEME_BAR = { dark: '#141517', light: '#ffffff' }; // the browser's bar, as --panel
+let theme = storage((s) => s.getItem(THEME_KEY)) === 'light' ? 'light' : 'dark';
+
+function applyTheme() {
+  document.documentElement.dataset.theme = theme;
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', THEME_BAR[theme]);
+}
+
+function setTheme(next) {
+  theme = next;
+  storage((s) => s.setItem(THEME_KEY, theme));
+  applyTheme();
+  paintDrawer();
+  drawerEl.querySelector('.theme-pick .on')?.focus({ preventScroll: true });
+}
+
+function themeRow() {
+  const option = (id, label) =>
+    el('button', { type: 'button', class: theme === id ? 'on' : '', 'aria-pressed': String(theme === id), onclick: () => setTheme(id), text: label });
+  return el(
+    'div',
+    { class: 'theme-row' },
+    el('span', { text: t('remote.theme') }),
+    el('div', { class: 'theme-pick', role: 'group', 'aria-label': t('remote.theme') }, option('dark', t('remote.themeDark')), option('light', t('remote.themeLight'))),
+  );
+}
+
+applyTheme();
+
 // ---------- Texts ----------
 
 function t(key, vars) {
@@ -1677,7 +1710,7 @@ function buildStamp() {
 
 // ---------- Menu ----------
 // Every extension the computer runs: the ones with a phone screen open it, the others show as
-// "only on the computer". A search finds one fast. The notifications and Manage are here too.
+// "only on the computer". A search finds one fast. The notifications, Manage and the theme are here too.
 
 let drawerOpen = false;
 let drawerQuery = '';
@@ -1766,6 +1799,7 @@ function paintDrawer() {
       { class: 'drawer-foot' },
       pushState === 'on' ? pushCard() : null,
       sheetItem(svgIcon(ICONS.grid), t('remote.manageExtensions'), () => goTab({ name: 'manage' }), { cls: route.name === 'manage' ? 'on' : '' }),
+      themeRow(),
       buildStamp(),
     ),
   );
