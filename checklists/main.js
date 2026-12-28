@@ -97,7 +97,7 @@ function openStore(root) {
 function activate(ctx) {
   const store = openStore(ctx.dataDir);
   // cwd -> [{ id, title, author ('me' or agent id), authorName, createdAt, updatedAt,
-  //           groups: [{ id, title }],
+  //           groups: [{ id, title, collapsed? }],
   //           items: [{ id, text, desc?, group? (its id), done, doneBy ('me' or agent id), doneByName }] }],
   // newest first. The items out of any group show before the groups.
   const all = store.load();
@@ -255,6 +255,10 @@ function activate(ctx) {
     });
   onList('addGroup', (list, title) => void makeGroup(list, title));
   onGroup('renameGroup', (group, list, title) => void (group.title = line(title, TITLE_MAX)));
+  onGroup('collapseGroup', (group, list, collapsed) => {
+    if (collapsed) group.collapsed = true;
+    else delete group.collapsed;
+  });
   onGroup('removeGroup', (group, list) => dropGroup(list, group.id));
   // Puts the group before another one, or at the end without it.
   onGroup('moveGroup', (group, list, beforeId) => {

@@ -375,6 +375,12 @@
   opacity: 1;
 }
 
+.ck-group-head .ck-fold {
+  width: 20px;
+  font-size: 12px;
+  opacity: 1;
+}
+
 .ck-root .ck-grip {
   width: 18px;
   font-size: 12px;

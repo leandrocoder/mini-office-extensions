@@ -14,6 +14,8 @@
   "newGroup": "Novo grupo",
   "untitledGroup": "Grupo sem título",
   "addToGroup": "Adicionar um item em {group}",
+  "collapseGroup": "Recolher {group}",
+  "expandGroup": "Expandir {group}",
   "moveGroup": "Arraste para mover o grupo (ou use as setas do teclado)",
   "removeGroup": "Remover grupo (os itens ficam)",
   "uncheckAll": "Desmarcar tudo",

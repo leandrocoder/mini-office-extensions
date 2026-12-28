@@ -22,6 +22,8 @@ The panel needs a Mini Office version that has it. On older ones, **☑** opens 
 - **+ New group** at the end splits the checklist into groups, each with a title, its own count and its
   own field to add items. Drag an item to another group, or a group by its ⠿ to change the order (or
   use the arrow keys on it). Removing a group keeps its items, out of any group, at the top.
+- **▾** before a group's title collapses it, and **▸** opens it again. It stays that way until you change
+  it, and its count keeps showing. An item dropped on a collapsed group goes to its end.
 - **⟲** unchecks everything, to use the same checklist again.
 - Everything saves by itself.
 

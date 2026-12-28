@@ -1,7 +1,7 @@
 {
   "id": "checklists",
   "name": { "en": "Checklists", "pt-BR": "Checklists", "es": "Checklists" },
-  "version": "1.1.0",
+  "version": "1.2.0",
   "author": "Mini Office",
   "description": {
     "en": "Checklists per office, made by you or by the agents. Open one on the right of the conversation and check the items off while you talk. Items can have a description and be split into groups. The agents create and update them with the create_checklist and update_checklist tools.",

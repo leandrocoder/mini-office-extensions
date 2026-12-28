@@ -14,6 +14,8 @@
   "newGroup": "New group",
   "untitledGroup": "Untitled group",
   "addToGroup": "Add an item to {group}",
+  "collapseGroup": "Collapse {group}",
+  "expandGroup": "Expand {group}",
   "moveGroup": "Drag to move the group (or use the arrow keys)",
   "removeGroup": "Remove group (its items stay)",
   "uncheckAll": "Uncheck all",

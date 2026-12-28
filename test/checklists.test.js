@@ -173,6 +173,10 @@ test('the window makes, moves, renames and removes groups, and describes items',
   app.ui('renameGroup', '/w', id, second, 'Two');
   app.ui('moveGroup', '/w', id, second, first);
   assert.deepEqual(now().groups.map((g) => g.title), ['Two', 'One']);
+  app.ui('collapseGroup', '/w', id, second, true);
+  assert.deepEqual(start(app.dir).lists('/w')[0].groups.map((g) => !!g.collapsed), [true, false]);
+  app.ui('collapseGroup', '/w', id, second, false);
+  assert.ok(now().groups.every((g) => !g.collapsed));
   app.ui('removeGroup', '/w', id, first);
   assert.deepEqual(shape(), [['c', undefined], ['b', undefined], ['AA', second]]);
 });

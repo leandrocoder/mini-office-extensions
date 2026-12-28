@@ -147,7 +147,10 @@ MiniOffice.extension((ext) => {
     if (items[at + by]) return move(items[by < 0 ? at - 1 : at + 2]?.id, item.group);
     const groups = [undefined, ...list.groups.map((g) => g.id)];
     const next = groups.indexOf(item.group) + by;
-    if (next >= 0 && next < groups.length) move(by < 0 ? undefined : itemsIn(list, groups[next])[0]?.id, groups[next]);
+    if (next < 0 || next >= groups.length) return;
+    // A collapsed group opens, so the item doesnt vanish from under the keyboard.
+    if (list.groups[next - 1]?.collapsed) send('collapseGroup', cwd, list.id, groups[next], false);
+    move(by < 0 ? undefined : itemsIn(list, groups[next])[0]?.id, groups[next]);
   }
 
   // The text and the description, changed together. Enter saves (Shift+Enter is a new line in the
@@ -258,7 +261,8 @@ MiniOffice.extension((ext) => {
     const title = field('input', 'ck-group-title', `group:${group.id}`, group.title, t('untitledGroup'));
     onDone(title, () => {
       if (title.value.trim() !== group.title) send('renameGroup', cwd, list.id, group.id, title.value);
-      if (document.activeElement === title) section().querySelector('.ck-add').focus();
+      const add = section().querySelector('.ck-add'); // none when collapsed
+      if (document.activeElement === title) add ? add.focus() : title.blur();
       paint();
     }, () => {
       title.value = group.title;
@@ -266,8 +270,14 @@ MiniOffice.extension((ext) => {
       paint();
     });
     const full = items.length && countDone(items) === items.length;
+    const fold = iconButton('ck-fold', group.collapsed ? '▸' : '▾', t(group.collapsed ? 'expandGroup' : 'collapseGroup', { group: groupTitle(group) }), () =>
+      send('collapseGroup', cwd, list.id, group.id, !group.collapsed),
+    );
+    fold.dataset.key = `fold:${group.id}`;
+    fold.setAttribute('aria-expanded', String(!group.collapsed));
     head.append(
       grip,
+      fold,
       title,
       el('span', `ck-count${full ? ' full' : ''}`, `${countDone(items)}/${items.length}`),
       iconButton('ck-remove', '×', t('removeGroup'), () => send('removeGroup', cwd, list.id, group.id)),
@@ -277,11 +287,12 @@ MiniOffice.extension((ext) => {
 
   // The items of one group with its title, or without a group the ones out of any.
   function section(cwd, list, group) {
+    const collapsed = !!group?.collapsed;
     const node = el('section', `ck-section${group ? ' ck-group' : ''}`);
     const box = el('ul', 'ck-items');
-    box.append(...itemsIn(list, group?.id).map((item) => itemRow(cwd, list, item)));
+    if (!collapsed) box.append(...itemsIn(list, group?.id).map((item) => itemRow(cwd, list, item)));
     if (group) node.append(groupHead(cwd, list, group, () => node));
-    node.append(box, addField(cwd, list, group));
+    if (!collapsed) node.append(box, addField(cwd, list, group));
 
     // Where what is dragged would fall. An item: before the row under the pointer, or at the end of
     // this group. A group: before or after this one.
