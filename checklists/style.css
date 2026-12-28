@@ -115,6 +115,7 @@
   gap: 4px;
 }
 
+.ck-root textarea,
 .ck-root input:not([type='checkbox']) {
   min-width: 0;
   color: var(--text);
@@ -124,6 +125,7 @@
   border-radius: 7px;
 }
 
+.ck-root textarea:focus,
 .ck-root input:not([type='checkbox']):focus {
   outline: 0;
   background: var(--raised);
@@ -204,21 +206,27 @@
   background: var(--hover);
 }
 
-.ck-item.dragging {
+.ck-item.dragging,
+.ck-group.dragging {
   opacity: 0.4;
 }
 
-.ck-item.drop-before {
+.ck-item.drop-before,
+.ck-section.drop-before {
   box-shadow: 0 -2px 0 var(--accent);
 }
 
-.ck-item.drop-after {
+.ck-item.drop-after,
+.ck-section.drop-after {
   box-shadow: 0 2px 0 var(--accent);
 }
 
-.ck-check {
+.ck-body {
   flex: 1;
   min-width: 0;
+}
+
+.ck-check {
   display: flex;
   align-items: flex-start;
   gap: 9px;
@@ -245,14 +253,87 @@
   text-decoration: line-through;
 }
 
-.ck-root .ck-edit {
+/* Under the text: past the checkbox and its gap. */
+.ck-desc {
+  padding: 0 2px 7px 26px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.ck-form {
   flex: 1;
-  margin: 1px 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px;
+}
+
+.ck-root .ck-form .ck-edit {
   padding: 5px 8px;
+}
+
+.ck-root .ck-form .ck-edit:not(:focus) {
+  border-color: var(--border);
+}
+
+.ck-root .ck-edit-desc {
+  min-height: 48px;
+  font-size: 12px;
+  line-height: 1.45;
+  resize: vertical;
+  field-sizing: content;
+}
+
+/* ---------- Groups ---------- */
+
+.ck-group {
+  margin-top: 14px;
+  border-radius: 7px;
+}
+
+.ck-group-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-bottom: 2px;
+  border-bottom: 1px solid var(--border);
+}
+
+.ck-root input.ck-group-title:not([type='checkbox']) {
+  flex: 1;
+  padding: 4px 6px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+}
+
+.ck-new-group {
+  display: block;
+  margin-top: 12px;
+  padding: 6px 10px;
+  color: var(--muted);
+  font: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: 7px;
+}
+
+.ck-new-group:hover {
+  color: var(--text);
+  background: var(--hover);
 }
 
 .ck-root input.ck-add:not([type='checkbox'], :focus) {
   border-color: var(--border);
+}
+
+/* With a field per group, the frame shows only on the one in use. */
+.ck-root .ck-group input.ck-add:not([type='checkbox'], :focus, :hover) {
+  border-color: transparent;
 }
 
 .ck-root .ck-add {
@@ -262,7 +343,7 @@
   padding: 7px 10px;
 }
 
-/* Small buttons. On an item they show with the pointer on it, or with the keyboard. */
+/* Small buttons. On an item or a group they show with the pointer on it, or with the keyboard. */
 .ck-icon {
   width: 26px;
   height: 26px;
@@ -281,17 +362,20 @@
   background: var(--active);
 }
 
-.ck-item .ck-icon {
+.ck-item .ck-icon,
+.ck-group-head .ck-icon {
   margin: 2px 0;
   opacity: 0;
 }
 
 .ck-item:hover .ck-icon,
+.ck-group-head:hover .ck-icon,
+.ck-group-head .ck-icon:focus-visible,
 .ck-item .ck-icon:focus-visible {
   opacity: 1;
 }
 
-.ck-item .ck-grip {
+.ck-root .ck-grip {
   width: 18px;
   font-size: 12px;
   cursor: grab;

@@ -14,9 +14,14 @@ The panel needs a Mini Office version that has it. On older ones, **☑** opens 
 
 ## Using a checklist
 
-- Click an item to check it. Point at it to edit (✎), remove (×) or drag it (⠿, or the arrow keys on it).
+- Click an item to check it. Point at it to edit its text and description (✎), remove (×) or drag it (⠿, or the arrow keys on it).
 - Type at the bottom and press Enter to add an item. Pasting a list adds one item per line, and lines
   with `[x]` come in checked.
+- The description shows under the item, for the details: how to do it, a link, what to look at. Enter
+  saves and Shift+Enter makes a new line.
+- **+ New group** at the end splits the checklist into groups, each with a title, its own count and its
+  own field to add items. Drag an item to another group, or a group by its ⠿ to change the order (or
+  use the arrow keys on it). Removing a group keeps its items, out of any group, at the top.
 - **⟲** unchecks everything, to use the same checklist again.
 - Everything saves by itself.
 
@@ -29,9 +34,10 @@ Ask an employee for a checklist ("make a checklist for the release"). When it is
 panel goes to it; with the panel closed, a message offers to open it. The tools, always for the
 agent's own office:
 
-- `read_checklists`: the checklists, with what is checked and by whom.
-- `create_checklist`: a title and the items.
-- `update_checklist`: checks, unchecks, adds, edits and removes items, or changes the title.
+- `read_checklists`: the checklists, with the groups, the descriptions, what is checked and by whom.
+- `create_checklist`: a title and the items, each with an optional description and group.
+- `update_checklist`: checks, unchecks, adds, edits and removes items, moves them between groups, renames
+  and removes groups, or changes the title.
 - `delete_checklist`: deletes one, only when you ask.
 
 The checklists are in `data/extension-data/checklists/`, one file per office. Turning the extension

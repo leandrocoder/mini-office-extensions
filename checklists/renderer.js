@@ -12,8 +12,8 @@ MiniOffice.extension((ext) => {
   let all = {}; // cwd -> checklists, newest first
   let loaded = false;
   const picked = new Map(); // office -> id of its open checklist, the same in the panel and on the screen
-  const drafts = new Map(); // checklist id -> new item being typed
-  let editing = null; // id of the item whose text is being changed
+  const drafts = new Map(); // checklist id + group id -> new item being typed
+  let editing = null; // { id, text, desc } of the item being changed, with what is typed so far
   let painting = false; // a repaint takes the focused field out: that is not the user leaving it
 
   let pressing = false; // the pointer is down: a repaint now would lose the click
@@ -23,8 +23,14 @@ MiniOffice.extension((ext) => {
   const listsOf = (cwd) => all[cwd] || [];
   const openList = (cwd) => listsOf(cwd).find((l) => l.id === picked.get(cwd)) || listsOf(cwd)[0] || null;
   const titleOf = (list) => list.title || t('untitled');
-  const doneOf = (list) => list.items.filter((i) => i.done).length;
+  const countDone = (items) => items.filter((i) => i.done).length;
+  const doneOf = (list) => countDone(list.items);
   const countOf = (list) => `${doneOf(list)}/${list.items.length}`;
+  const groupTitle = (group) => group.title || t('untitledGroup');
+  // The items of a group, or without it the ones out of any group.
+  const itemsIn = (list, groupId) => list.items.filter((i) => (i.group || '') === (groupId || ''));
+  const draftKey = (list, groupId) => `${list.id}:${groupId || ''}`;
+  const TYPING = 'input:not([type="checkbox"]), textarea';
   const whoName = (id, name) => (id === 'me' ? ext.me().name : ext.agents.get(id)?.name || name || '?');
 
   const screenOffice = () => {
@@ -54,9 +60,16 @@ MiniOffice.extension((ext) => {
     root?.node.querySelector('[data-key="title"]')?.focus();
   }
 
+  async function newGroup(cwd, list, root) {
+    const res = await send('addGroup', cwd, list.id, '');
+    if (!res) return;
+    paint();
+    root?.querySelector(`[data-key="group:${res.groups.at(-1).id}"]`)?.focus();
+  }
+
   async function removeList(cwd, list) {
     if (!(await ext.ui.confirm(t('confirmDelete', { title: titleOf(list) })))) return;
-    drafts.delete(list.id);
+    for (const key of [...drafts.keys()]) if (key.startsWith(`${list.id}:`)) drafts.delete(key);
     send('delete', cwd, list.id);
   }
 
@@ -100,24 +113,77 @@ MiniOffice.extension((ext) => {
     input.addEventListener('blur', () => finish(save));
   }
 
-  let dragged = null; // id of the item being dragged
+  let dragged = null; // id of the item or group being dragged
+
+  // A handle to drag a row by. onArrow(-1 or 1) is the arrow keys on it.
+  function gripFor(key, label, id, text, row, onArrow) {
+    const grip = iconButton('ck-grip', '⠿', label, () => {});
+    grip.dataset.key = key;
+    grip.draggable = true;
+    grip.addEventListener('dragstart', (ev) => {
+      dragged = id;
+      ev.dataTransfer.effectAllowed = 'move';
+      ev.dataTransfer.setData('text/plain', text);
+      ev.dataTransfer.setDragImage(row(), 10, 10);
+      row().classList.add('dragging');
+    });
+    grip.addEventListener('dragend', () => {
+      dragged = null;
+      paint();
+    });
+    grip.addEventListener('keydown', (ev) => {
+      if (ev.key !== 'ArrowUp' && ev.key !== 'ArrowDown') return;
+      ev.preventDefault();
+      onArrow(ev.key === 'ArrowUp' ? -1 : 1);
+    });
+    return grip;
+  }
+
+  // One step up or down. Past the first or the last item of a group, it goes to the group next to it.
+  function stepItem(cwd, list, item, by) {
+    const items = itemsIn(list, item.group);
+    const at = items.indexOf(item);
+    const move = (beforeId, groupId) => send('move', cwd, list.id, item.id, beforeId, groupId);
+    if (items[at + by]) return move(items[by < 0 ? at - 1 : at + 2]?.id, item.group);
+    const groups = [undefined, ...list.groups.map((g) => g.id)];
+    const next = groups.indexOf(item.group) + by;
+    if (next >= 0 && next < groups.length) move(by < 0 ? undefined : itemsIn(list, groups[next])[0]?.id, groups[next]);
+  }
+
+  // The text and the description, changed together. Enter saves (Shift+Enter is a new line in the
+  // description), Esc gives up, and leaving both fields saves.
+  function itemEditor(cwd, list, item) {
+    const draft = editing;
+    const form = el('div', 'ck-form');
+    const text = field('input', 'ck-edit', `edit:${item.id}`, draft.text, t('itemText'));
+    const desc = field('textarea', 'ck-edit ck-edit-desc', `desc:${item.id}`, draft.desc, t('itemDesc'));
+    desc.rows = 2;
+    text.addEventListener('input', () => (draft.text = text.value));
+    desc.addEventListener('input', () => (draft.desc = desc.value));
+    const finish = (save) => {
+      if (painting || editing !== draft) return;
+      editing = null;
+      paint();
+      if (save && (draft.text.trim() !== item.text || draft.desc.trim() !== (item.desc || ''))) send('edit', cwd, list.id, item.id, draft.text, draft.desc);
+    };
+    form.addEventListener('keydown', (ev) => {
+      if (ev.isComposing || (ev.key !== 'Enter' && ev.key !== 'Escape')) return;
+      if (ev.key === 'Enter' && ev.shiftKey && ev.target === desc) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      finish(ev.key === 'Enter');
+    });
+    form.addEventListener('focusout', (ev) => !form.contains(ev.relatedTarget) && finish(true));
+    form.append(text, desc);
+    return form;
+  }
 
   function itemRow(cwd, list, item) {
     const row = el('li', `ck-item${item.done ? ' done' : ''}`);
     row.dataset.item = item.id;
 
-    if (editing === item.id) {
-      const input = field('input', 'ck-edit', `edit:${item.id}`, item.text, t('itemText'));
-      const close = () => {
-        editing = null;
-        paint();
-      };
-      onDone(input, () => {
-        const text = input.value;
-        close();
-        if (text.trim() !== item.text) send('edit', cwd, list.id, item.id, text);
-      }, close);
-      row.append(input);
+    if (editing?.id === item.id) {
+      row.append(itemEditor(cwd, list, item));
       return row;
     }
 
@@ -133,31 +199,13 @@ MiniOffice.extension((ext) => {
     label.append(box, el('span', 'ck-text', item.text));
     if (item.done && item.doneBy) label.title = t('checkedBy', { name: whoName(item.doneBy, item.doneByName) });
 
-    // Drag by the handle, or the arrow keys on it.
-    const grip = iconButton('ck-grip', '⠿', t('move'), () => {});
-    grip.dataset.key = `grip:${item.id}`;
-    grip.draggable = true;
-    grip.addEventListener('dragstart', (ev) => {
-      dragged = item.id;
-      ev.dataTransfer.effectAllowed = 'move';
-      ev.dataTransfer.setData('text/plain', item.text);
-      ev.dataTransfer.setDragImage(row, 10, 10);
-      row.classList.add('dragging');
-    });
-    grip.addEventListener('dragend', () => {
-      dragged = null;
-      paint();
-    });
-    grip.addEventListener('keydown', (ev) => {
-      const at = list.items.indexOf(item);
-      if (ev.key === 'ArrowUp' && at > 0) send('move', cwd, list.id, item.id, list.items[at - 1].id);
-      else if (ev.key === 'ArrowDown' && at < list.items.length - 1) send('move', cwd, list.id, item.id, list.items[at + 2]?.id);
-      else return;
-      ev.preventDefault();
-    });
+    const grip = gripFor(`grip:${item.id}`, t('move'), item.id, item.text, () => row, (by) => stepItem(cwd, list, item, by));
+    const body = el('div', 'ck-body');
+    body.append(label);
+    if (item.desc) body.append(el('div', 'ck-desc', item.desc));
 
     const startEdit = () => {
-      editing = item.id;
+      editing = { id: item.id, text: item.text, desc: item.desc || '' };
       const root = row.closest('.ck-root');
       paint();
       const input = root?.querySelector(`[data-key="edit:${item.id}"]`);
@@ -166,51 +214,25 @@ MiniOffice.extension((ext) => {
     };
     row.append(
       grip,
-      label,
+      body,
       iconButton('ck-pencil', '✎', t('edit'), startEdit),
       iconButton('ck-remove', '×', t('remove'), () => send('remove', cwd, list.id, item.id)),
     );
     return row;
   }
 
-  function itemsBox(cwd, list) {
-    const box = el('ul', 'ck-items');
-    box.append(...list.items.map((item) => itemRow(cwd, list, item)));
-    // Where a dragged item would fall: before the row under the pointer, or at the end.
-    const target = (ev) => [...box.children].find((row) => ev.clientY < row.getBoundingClientRect().top + row.offsetHeight / 2);
-    const clear = () => box.querySelectorAll('.drop-before, .drop-after').forEach((n) => n.classList.remove('drop-before', 'drop-after'));
-    const mine = () => list.items.some((i) => i.id === dragged);
-    box.addEventListener('dragover', (ev) => {
-      if (!mine()) return;
-      ev.preventDefault();
-      clear();
-      const row = target(ev);
-      if (row) row.classList.add('drop-before');
-      else box.lastElementChild?.classList.add('drop-after');
-    });
-    box.addEventListener('dragleave', (ev) => !box.contains(ev.relatedTarget) && clear());
-    box.addEventListener('drop', (ev) => {
-      if (!mine()) return;
-      ev.preventDefault();
-      const id = dragged;
-      const before = target(ev)?.dataset.item;
-      clear();
-      if (before !== id) send('move', cwd, list.id, id, before);
-    });
-    return box;
-  }
-
-  function addField(cwd, list) {
-    const input = field('input', 'ck-add', 'add', drafts.get(list.id) || '', t('addItem'));
+  function addField(cwd, list, group) {
+    const draft = draftKey(list, group?.id);
+    const input = field('input', 'ck-add', `add:${group?.id || ''}`, drafts.get(draft) || '', group ? t('addToGroup', { group: groupTitle(group) }) : t('addItem'));
     const add = (text) => {
-      drafts.delete(list.id);
+      drafts.delete(draft);
       input.value = '';
-      send('add', cwd, list.id, text).then((res) => {
+      send('add', cwd, list.id, text, group?.id).then((res) => {
         const last = res && [...document.querySelectorAll(`[data-item="${res.items.at(-1)?.id}"]`)].pop();
-        last?.closest('.ck-main')?.querySelector('.ck-add')?.scrollIntoView({ block: 'nearest' });
+        last?.closest('.ck-section')?.querySelector('.ck-add')?.scrollIntoView({ block: 'nearest' });
       });
     };
-    input.addEventListener('input', () => drafts.set(list.id, input.value));
+    input.addEventListener('input', () => drafts.set(draft, input.value));
     input.addEventListener('keydown', (ev) => {
       if (ev.key !== 'Enter' || ev.isComposing) return;
       ev.preventDefault();
@@ -224,6 +246,72 @@ MiniOffice.extension((ext) => {
       add(`${input.value}${text}`);
     });
     return input;
+  }
+
+  function groupHead(cwd, list, group, section) {
+    const head = el('div', 'ck-group-head');
+    const items = itemsIn(list, group.id);
+    const at = list.groups.indexOf(group);
+    const grip = gripFor(`group-grip:${group.id}`, t('moveGroup'), group.id, groupTitle(group), section, (by) => {
+      if (list.groups[at + by]) send('moveGroup', cwd, list.id, group.id, list.groups[by < 0 ? at - 1 : at + 2]?.id);
+    });
+    const title = field('input', 'ck-group-title', `group:${group.id}`, group.title, t('untitledGroup'));
+    onDone(title, () => {
+      if (title.value.trim() !== group.title) send('renameGroup', cwd, list.id, group.id, title.value);
+      if (document.activeElement === title) section().querySelector('.ck-add').focus();
+      paint();
+    }, () => {
+      title.value = group.title;
+      title.blur();
+      paint();
+    });
+    const full = items.length && countDone(items) === items.length;
+    head.append(
+      grip,
+      title,
+      el('span', `ck-count${full ? ' full' : ''}`, `${countDone(items)}/${items.length}`),
+      iconButton('ck-remove', '×', t('removeGroup'), () => send('removeGroup', cwd, list.id, group.id)),
+    );
+    return head;
+  }
+
+  // The items of one group with its title, or without a group the ones out of any.
+  function section(cwd, list, group) {
+    const node = el('section', `ck-section${group ? ' ck-group' : ''}`);
+    const box = el('ul', 'ck-items');
+    box.append(...itemsIn(list, group?.id).map((item) => itemRow(cwd, list, item)));
+    if (group) node.append(groupHead(cwd, list, group, () => node));
+    node.append(box, addField(cwd, list, group));
+
+    // Where what is dragged would fall. An item: before the row under the pointer, or at the end of
+    // this group. A group: before or after this one.
+    const upper = (n, ev) => ev.clientY < n.getBoundingClientRect().top + n.offsetHeight / 2;
+    const target = (ev) => [...box.children].find((row) => upper(row, ev));
+    const clear = () => [node, ...box.children].forEach((n) => n.classList.remove('drop-before', 'drop-after'));
+    const itemOver = () => list.items.some((i) => i.id === dragged);
+    const groupOver = () => list.groups.some((g) => g.id === dragged);
+    const groupBefore = (ev) => (group && upper(node, ev) ? group : list.groups[list.groups.indexOf(group) + 1]);
+    node.addEventListener('dragover', (ev) => {
+      if (!itemOver() && !groupOver()) return;
+      ev.preventDefault();
+      clear();
+      if (groupOver()) return node.classList.add(group && upper(node, ev) ? 'drop-before' : 'drop-after');
+      const row = target(ev);
+      if (row) row.classList.add('drop-before');
+      else (box.lastElementChild || node).classList.add('drop-after');
+    });
+    node.addEventListener('dragleave', (ev) => !node.contains(ev.relatedTarget) && clear());
+    node.addEventListener('drop', (ev) => {
+      if (!itemOver() && !groupOver()) return;
+      ev.preventDefault();
+      const id = dragged;
+      clear();
+      const before = groupOver() ? groupBefore(ev)?.id : target(ev)?.dataset.item;
+      if (before === id) return;
+      if (groupOver()) send('moveGroup', cwd, list.id, id, before);
+      else send('move', cwd, list.id, id, before, group?.id);
+    });
+    return node;
   }
 
   function checklist(cwd, list, inPanel) {
@@ -254,7 +342,9 @@ MiniOffice.extension((ext) => {
     bar.append(fill);
     info.append(bar, el('span', 'ck-count', countOf(list)), el('span', 'ck-by', t('by', { name: whoName(list.author, list.authorName), when: ext.ui.when(list.createdAt) })));
 
-    main.append(head, info, itemsBox(cwd, list), addField(cwd, list));
+    const addGroup = button('ck-new-group', `+ ${t('newGroup')}`, () => newGroup(cwd, list, main.closest('.ck-root')));
+    addGroup.dataset.key = 'new-group';
+    main.append(head, info, section(cwd, list), ...list.groups.map((group) => section(cwd, list, group)), addGroup);
     return main;
   }
 
@@ -308,7 +398,7 @@ MiniOffice.extension((ext) => {
     if (!root.node.isConnected) return;
     const active = root.node.contains(document.activeElement) ? document.activeElement : null;
     const key = active?.dataset.key;
-    const typed = active?.matches('input:not([type="checkbox"])') ? { value: active.value, from: active.selectionStart, to: active.selectionEnd } : null;
+    const typed = active?.matches(TYPING) ? { value: active.value, from: active.selectionStart, to: active.selectionEnd } : null;
     const list = root.node.dataset.list;
     const scroll = root.node.querySelector('.ck-main')?.scrollTop || 0;
     draw(root);
@@ -423,7 +513,7 @@ MiniOffice.extension((ext) => {
   ext.on('created', ({ cwd, id, agentId }) => {
     const list = listsOf(cwd).find((l) => l.id === id);
     if (!list) return;
-    const typing = roots.some((r) => r.node.contains(document.activeElement) && document.activeElement.matches('input:not([type="checkbox"])'));
+    const typing = roots.some((r) => r.node.contains(document.activeElement) && document.activeElement.matches(TYPING));
     if (!typing) pick(cwd, id);
     if (!typing && canPanel() && ext.panel.isOpen() && panelOffice() === cwd) return;
     ext.ui.toast?.({
