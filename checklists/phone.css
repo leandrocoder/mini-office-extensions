@@ -1,0 +1,194 @@
+/* The checklists on the phone (phone.js). Forms and the empty text use the app's own classes. */
+
+.checklists-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  margin-bottom: 8px;
+  padding: 12px 14px;
+  text-align: left;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+}
+
+.checklists-row-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.checklists-row-title {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.checklists-by {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.checklists-count {
+  flex: none;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.checklists-count.full {
+  color: var(--ok);
+}
+
+.checklists-bar {
+  flex: 1;
+  height: 6px;
+  overflow: hidden;
+  background: var(--active);
+  border-radius: 3px;
+}
+
+.checklists-row .checklists-bar {
+  flex: none;
+}
+
+.checklists-bar span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  border-radius: 3px;
+  transition: width 0.2s ease;
+}
+
+.checklists-bar.full span {
+  background: var(--ok);
+}
+
+.checklists-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 8px 0 14px;
+}
+
+.checklists-section {
+  margin-bottom: 14px;
+}
+
+.checklists-group-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 4px 2px;
+  text-align: left;
+  background: none;
+  border: none;
+}
+
+.checklists-group-title {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.checklists-fold {
+  flex: none;
+  width: 16px;
+  color: var(--muted);
+}
+
+.checklists-items {
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+}
+
+.checklists-item {
+  display: flex;
+  align-items: flex-start;
+}
+
+.checklists-item + .checklists-item {
+  border-top: 1px solid var(--border);
+}
+
+.checklists-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.checklists-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-height: 48px;
+  padding: 12px 0 12px 14px;
+  line-height: 24px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.checklists-check input {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin: 1px 0;
+  accent-color: var(--accent);
+}
+
+.checklists-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.checklists-item.done .checklists-text {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.checklists-desc {
+  margin-top: -8px;
+  padding: 0 0 12px 48px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.checklists-icon {
+  flex: none;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  font-size: 18px;
+  color: var(--muted);
+  background: none;
+  border: none;
+}
+
+.checklists-add,
+.checklists-group-edit {
+  display: flex;
+  align-items: center;
+}
+
+.checklists-add input {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 14px;
+  font: inherit;
+  font-size: 16px; /* less than 16px makes iPhone zoom into the field */
+  color: var(--text);
+  background: none;
+  border: 1px dashed var(--border);
+  border-radius: 14px;
+}

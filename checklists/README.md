@@ -30,6 +30,13 @@ The panel needs a Mini Office version that has it. On older ones, **☑** opens 
 The icon on the activity bar opens the screen, with all the checklists of the office on the left. The
 palette (⌘P) opens each checklist too.
 
+## On the phone
+
+With [Remote](../remote/), the checklists of the office are on the phone too: tap an item to check it, **✎** to
+change its text, description or group, or to remove it, and the field under the items to add one.
+**+** creates a checklist, with one item per line. **⋯** has the title, the groups, uncheck all and
+delete. Changing the order of items and groups is only on the computer.
+
 ## For the agents
 
 Ask an employee for a checklist ("make a checklist for the release"). When it is ready, the open

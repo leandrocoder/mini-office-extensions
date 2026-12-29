@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const vm = require('vm');
 const checklists = require('../checklists/main');
 
 const ANA = { id: 'a1', name: 'Ana', cwd: '/w' };
@@ -201,4 +202,19 @@ test('the checklists follow an office that moved; a broken file is put aside', (
   const again = start(app.dir);
   assert.equal(again.lists('/new').length, 1);
   assert.equal(fs.readdirSync(path.join(app.dir, 'corrupt')).length, 1);
+});
+
+test('phone: reads one office, and the summary counts what is left to check', async () => {
+  const app = start();
+  app.call('create_checklist', ANA, { title: 'T', items: ['a', '[x] b', 'c'] });
+  app.call('create_checklist', CAIO, { title: 'Other office', items: ['d'] });
+  assert.deepEqual(app.ui('lists', '/w').map((l) => l.title), ['T']);
+  assert.deepEqual(app.ui('lists', '/nowhere'), []);
+
+  let def = null;
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../checklists/phone.js'), 'utf8'), { MiniOfficePhone: { extension: (d) => (def = d) } });
+  const ext = (office) => ({ office, call: async (name, ...args) => app.ui(name, ...args), t: (key, vars) => `${key} ${vars.n}` });
+  assert.equal(await def.summary(ext('/w')), 'phone.sumMany 2');
+  assert.equal(await def.summary(ext('/other')), 'phone.sumOne 1');
+  assert.equal(await def.summary(ext('/nowhere')), '');
 });

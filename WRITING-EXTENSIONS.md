@@ -490,4 +490,4 @@ variables, not fixed colors (`:root[data-theme='light']` is there for what they 
 extension's id so they dont clash with the app or other extensions.
 
 The phone page only runs scripts that come from the computer this way; it cannot load code from
-the internet. Tasks, Notes, Artifacts, Workflows and Code have phone screens you can read as examples.
+the internet. Tasks, Notes, Checklists, Artifacts, Workflows and Code have phone screens you can read as examples.

@@ -29,5 +29,22 @@
   "open": "Abrir",
   "palette.open": "Checklists: abrir junto a la conversación",
   "palette.new": "Checklists: nuevo checklist",
-  "palette.list": "Checklist: {title}"
+  "palette.list": "Checklist: {title}",
+  "phone.empty": "Todavía no hay checklists en esta oficina. Toca + para crear uno o pídeselo a un empleado.",
+  "phone.gone": "Eso ya no existe.",
+  "phone.title": "Título",
+  "phone.items": "Elementos",
+  "phone.itemsHint": "Un elemento por línea.",
+  "phone.options": "Opciones del checklist",
+  "phone.item": "Elemento",
+  "phone.desc": "Descripción",
+  "phone.group": "Grupo",
+  "phone.groups": "Grupos",
+  "phone.noGroup": "Sin grupo",
+  "phone.removeGroupConfirm": "¿Quitar el grupo \"{group}\"? Sus elementos se quedan.",
+  "phone.cancel": "Cancelar",
+  "phone.create": "Crear",
+  "phone.save": "Guardar",
+  "phone.sumOne": "1 elemento por marcar",
+  "phone.sumMany": "{n} elementos por marcar"
 }

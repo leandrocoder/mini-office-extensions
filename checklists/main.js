@@ -200,7 +200,7 @@ function activate(ctx) {
     return true;
   }
 
-  // ---------- Window ----------
+  // ---------- Window and phone ----------
   // Each one returns the checklist after the change, or null when it (or the item) is gone.
 
   // handler(cwd, id, ...args) on a checklist that exists. fn returns false when nothing was found.
@@ -216,6 +216,7 @@ function activate(ctx) {
     });
 
   ctx.handle('state', () => all);
+  ctx.handle('lists', (cwd) => listsOf(cwd)); // the phone reads one office at a time
   ctx.handle('create', (cwd, title) => (cwd ? create(String(cwd), me(), title) : null));
   ctx.handle('delete', (cwd, id) => remove(cwd, id));
   onList('rename', (list, title) => void (list.title = line(title, TITLE_MAX)));
