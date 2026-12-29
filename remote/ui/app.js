@@ -537,6 +537,9 @@ function officeCwds() {
 
 const agentsIn = (cwd) => state.agents.filter((a) => a.cwd === cwd);
 
+// Claude, Codex or another CLI, next to the agent's name.
+const providerTag = (a) => el('span', { class: 'provider-tag', text: PROVIDER_NAMES[a.provider] || t('provider.customShort') });
+
 function agentRow(a) {
   const photo = avatar(a.appearance);
   photo.append(el('i', { class: `state-dot ${stateOf(a)}` }));
@@ -547,7 +550,7 @@ function agentRow(a) {
     el(
       'div',
       { class: 'agent-text' },
-      el('div', { class: 'agent-name' }, el('span', { text: a.name }), a.profession ? el('span', { class: 'prof', text: a.profession }) : null),
+      el('div', { class: 'agent-name' }, el('span', { text: a.name }), providerTag(a), a.profession ? el('span', { class: 'prof', text: a.profession }) : null),
       a.running ? el('div', { class: 'agent-status', text: needsYou(a) ? statusLine(a).replace(/^\S+ /, '') : statusLine(a) }) : null,
       a.task?.text ? el('div', { class: 'agent-tag', text: a.task.text }) : null,
     ),
@@ -1009,7 +1012,7 @@ function renderAgent() {
       'button',
       { type: 'button', class: 'agent-who', onclick: openAgentMenu },
       photo,
-      el('span', { class: 'agent-text' }, el('span', { class: 'agent-name', text: a.name }), el('span', { class: `agent-status ${stateOf(a)}`, text: statusLine(a) })),
+      el('span', { class: 'agent-text' }, el('span', { class: 'agent-name' }, el('span', { class: 'who-name', text: a.name }), providerTag(a)), el('span', { class: `agent-status ${stateOf(a)}`, text: statusLine(a) })),
     ),
     iconButton('menu-btn', ICONS.dots, t('remote.menu'), openAgentMenu),
   );

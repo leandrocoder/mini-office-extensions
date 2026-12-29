@@ -420,6 +420,17 @@ main {
   font-weight: 600;
 }
 
+.provider-tag {
+  flex: none;
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.3;
+  color: var(--muted);
+}
+
 .agent-name .prof {
   font-weight: 400;
   font-size: 13px;
@@ -764,8 +775,17 @@ body.with-composer {
 }
 
 .agent-who .agent-name {
+  display: flex;
+  align-items: center;
   font-size: 16px;
   font-weight: 700;
+}
+
+.agent-who .who-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .agent-who .agent-status {
