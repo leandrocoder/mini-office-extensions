@@ -29,6 +29,13 @@ new browser shows a code and waits: approve it here if the code is the same. Fro
 straight away, in any number of tabs. The list of approved browsers shows who is connected, and **Remove**
 disconnects one at once. **New link and disconnect everyone** cancels the link and all the approvals.
 
+**Show the office's name on the browser tab** titles each tab with the office picked in it, like
+"Website @ Mini Office", to tell several tabs apart. It is off at first and applies to every browser.
+
+The Remote screen also opens in a browser: it shows these settings and who is connected, and the tab
+title can be changed there. Turning the access on or off, the links and the approvals stay on this
+computer.
+
 An approved browser can do everything you do on this computer's Mini Office, including running commands
 in a terminal. What works differently there is in the app's README, section Desktop mode in a browser.
 

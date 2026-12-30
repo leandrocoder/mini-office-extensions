@@ -18,6 +18,11 @@
   margin-bottom: 12px;
 }
 
+.rm-state + .rm-toggle,
+.rm-copy + .rm-toggle {
+  margin-top: 14px;
+}
+
 .rm-state {
   font-size: 12px;
   color: var(--muted);

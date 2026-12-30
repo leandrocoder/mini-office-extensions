@@ -38,15 +38,16 @@
       return line;
     }
 
-    function toggle(text, on, channel, disabled) {
+    // run(on): what a click does; without it, calls the channel and shows the status it returns.
+    function toggle(text, on, channel, { disabled = false, run = (v) => act(channel, v) } = {}) {
       const line = el('label', 'check rm-toggle');
       const box = el('input');
       box.type = 'checkbox';
       box.checked = !!on;
-      box.disabled = !!disabled;
+      box.disabled = disabled;
       box.onchange = () => {
         box.disabled = true;
-        act(channel, box.checked);
+        run(box.checked);
       };
       line.append(box, el('span', '', text));
       return line;
@@ -54,7 +55,7 @@
 
     function phoneSection() {
       const page = el('section', 'rm-section');
-      page.append(el('h3', '', t('desktop.phone')), el('p', 'rm-intro', t('remote.intro')), toggle(t('remote.enable'), status.enabled, 'setEnabled'));
+      page.append(el('h3', '', t('desktop.phone')), el('p', 'rm-intro', t('remote.intro')), toggle(t('remote.enable'), status.enabled, 'setEnabled', { disabled: !!ext.remote }));
       if (status.enabled) page.append(stateLine(status));
       if (status.qr) {
         const link = el('div', 'rm-link');
@@ -70,6 +71,7 @@
         page.append(link);
       }
       page.append(el('p', 'hint', t('remote.howHint')), el('p', 'hint', t('remote.securityHint')));
+      if (ext.remote) return page;
       const rotate = button('rm-rotate', t('remote.rotate'), async () => (await ext.ui.confirm(t('remote.rotateConfirm'))) && act('rotate'));
       rotate.disabled = !status.enabled;
       page.append(rotate);
@@ -91,7 +93,7 @@
       const row = el('div', 'rm-browser');
       const when = b.online ? t('desktop.online') : t('desktop.lastAt', { when: ext.ui.when(new Date(b.lastAt).toISOString()) });
       row.append(el('span', `rm-dot${b.online ? ' on' : ''}`), el('span', 'rm-name', b.name), el('span', 'rm-when', when));
-      row.append(button('', t('desktop.revoke'), async () => (await ext.ui.confirm(t('desktop.revokeConfirm', { name: b.name }))) && act('revokeBrowser', b.id)));
+      if (!ext.remote) row.append(button('', t('desktop.revoke'), async () => (await ext.ui.confirm(t('desktop.revokeConfirm', { name: b.name }))) && act('revokeBrowser', b.id)));
       return row;
     }
 
@@ -103,17 +105,21 @@
         page.append(el('p', 'hint', t('desktop.oldApp')));
         return page;
       }
-      page.append(...d.pending.map(asking), toggle(t('desktop.enable'), d.enabled, 'setDesktop'));
+      page.append(...(d.pending || []).map(asking), toggle(t('desktop.enable'), d.enabled, 'setDesktop', { disabled: !!ext.remote }));
       if (d.enabled) {
         page.append(stateLine({ ...status, enabled: true, clients: d.clients }, 'desktop'));
-        const copy = button('primary rm-copy', t('desktop.copy'), async () => {
+        // The link has the access code: only on the computer.
+        const copy = !ext.remote && button('primary rm-copy', t('desktop.copy'), async () => {
           const ok = (await ext.invoke('copyDesktopLink'))?.ok;
           toast({ text: t(ok ? 'desktop.copied' : 'remote.copyFailed'), tone: ok ? undefined : 'error' });
         });
-        page.append(copy);
+        if (copy) page.append(copy);
       }
+      // The 'changed' event brings the new status.
+      page.append(toggle(t('desktop.officeTitle'), d.officeTitle, 'setOfficeTitle', { run: (on) => ext.invoke('setOfficeTitle', on).catch(refresh) }));
       page.append(el('p', 'hint', t('desktop.how')), el('p', 'hint', t('desktop.security')));
       if (d.browsers.length) page.append(el('h4', '', t('desktop.browsers')), ...d.browsers.map(browserRow));
+      if (ext.remote) return page;
       const rotate = button('rm-rotate', t('desktop.rotate'), async () => (await ext.ui.confirm(t('desktop.rotateConfirm'))) && act('rotateDesktop'));
       rotate.disabled = !d.enabled && !d.browsers.length;
       page.append(rotate);
@@ -124,8 +130,9 @@
       body = b;
       b.textContent = '';
       const page = el('div', 'rm-page');
+      // In a browser: the same settings to look at, without the access codes and who gets in.
       if (ext.remote) page.append(el('p', 'rm-intro', t('desktop.inBrowser')));
-      else if (status) page.append(phoneSection(), desktopSection());
+      if (status) page.append(phoneSection(), desktopSection());
       b.append(page);
     }
 
@@ -140,10 +147,23 @@
       leave: () => (body = null),
     });
 
+    // In a browser, the tab's title: the office picked on the top bar, when the option is on.
+    function paintTitle() {
+      if (!ext.remote) return;
+      const cwd = status?.desktop?.officeTitle && ext.offices.current();
+      const title = cwd ? `${ext.offices.get(cwd).name} @ Mini Office` : 'Mini Office';
+      const page = window.parent.document;
+      if (page.title !== title) page.title = title;
+    }
+    // The app writes the office on this frame's own title, also when it is renamed.
+    const titles = new MutationObserver(paintTitle);
+    if (ext.remote) titles.observe(document.querySelector('title'), { childList: true });
+
     // A window in a browser gets only what it may know (main.js, view).
     async function refresh() {
       status = await ext.invoke(ext.remote ? 'view' : 'status');
       paint();
+      paintTitle();
     }
     ext.on('changed', refresh);
     refresh();
@@ -154,5 +174,7 @@
     });
 
     ext.palette.add(() => [{ icon: '📱', label: t('palette'), run: () => ext.view.open() }]);
+
+    return () => titles.disconnect();
   });
 })();

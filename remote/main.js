@@ -66,6 +66,7 @@ module.exports = {
     let desktopToken = ctx.storage.get('desktopToken', null);
     if (typeof desktopToken !== 'string' || desktopToken.length < 20) ctx.storage.set('desktopToken', (desktopToken = newToken()));
     let desktopEnabled = canDesktop && ctx.storage.get('desktopEnabled', false) === true;
+    let officeTitle = ctx.storage.get('officeTitle', false) === true; // the office's name on the browser's tab
 
     const version = (() => {
       try {
@@ -140,7 +141,7 @@ module.exports = {
     hub.setToken(enabled ? creds.token : null);
 
     const desktop = createDesktopHub({
-      open: (link, browser) => ctx.remote.desktop.open(link, { browser, allow: ['view'] }),
+      open: (link, browser) => ctx.remote.desktop.open(link, { browser, allow: ['view', 'setOfficeTitle'] }),
       send: (key, text, bulk) => hostSend('remote-ext:send', key, text, !!bulk),
       drop: (key) => hostSend('remote-ext:drop', key),
       browsers: () => ctx.storage.get('browsers', []),
@@ -258,7 +259,7 @@ module.exports = {
         signal: on ? signal : 'off',
         clients: hub.clients(),
         page: PAGE_URL,
-        desktop: { available: canDesktop, enabled: desktopEnabled, clients: desktop.clients(), page: desktopPage(), browsers: desktop.list() },
+        desktop: { available: canDesktop, enabled: desktopEnabled, officeTitle, clients: desktop.clients(), page: desktopPage(), browsers: desktop.list() },
       };
     }
 
@@ -284,6 +285,12 @@ module.exports = {
       desktop.setToken(desktopEnabled ? desktopToken : null);
       apply();
       return status();
+    });
+    ctx.handle('setOfficeTitle', (on) => {
+      officeTitle = !!on;
+      ctx.storage.set('officeTitle', officeTitle);
+      sendStatus(); // every screen and tab asks again
+      return { ok: true }; // a browser can call this: no status(), it has the access codes
     });
     ctx.handle('copyDesktopLink', () => {
       if (!desktopEnabled || !win) return { error: 'off' };
