@@ -337,6 +337,12 @@ and a `side-item-label` and `side-item-count` inside.
   width and the open panel. It has no icon of its own: open it from an `agentBar` button or the
   palette. Only newer apps have it, and the user can hide it (**Show in**): check
   `ext.panel?.available()` and use the screen otherwise.
+- `settings.set({ render(body) })`: the extension's settings, in a **Settings** box on its details page in
+  **Extensions**, next to Disable and Reload. Put there what is set once and left alone, such as an
+  on/off, instead of a button on a bar. It shows while the extension is on, whatever its places and
+  projects are. Save each change right away: the page can repaint at any time.
+  `settings.rerender()` when what it shows changes. Use `<label class="check">` for a checkbox and
+  the `hint` class for the text below. Check `ext.settings` before using it, older apps dont have it.
 - `palette.add(() => [{ icon, label, hint, run }])`: commands in the palette (⌘P). The function is
   called every time the palette opens.
 - `agentBar.add((agent) => [{ icon, label, title, run, on, busy, state, menu }])`: buttons on the agent

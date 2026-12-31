@@ -9,6 +9,6 @@
   "detail.locked": "Os apps de conversa mostram você como ausente enquanto o computador está bloqueado.",
   "detail.failed": "O computador não aceitou o movimento do mouse. No Linux, instale o xdotool (só funciona no X11).",
   "openPermission": "Abrir o ajuste",
-  "turnOn": "Ficar sempre ativo no Slack: ligar",
-  "turnOff": "Ficar sempre ativo no Slack: desligar"
+  "enable": "Me manter sempre ativo",
+  "enableHint": "Mantém você ativo (verde) no Slack e em outros apps de conversa enquanto está longe do computador."
 }

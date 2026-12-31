@@ -9,6 +9,6 @@
   "detail.locked": "Chat apps show you as away while the computer is locked.",
   "detail.failed": "The computer did not accept the mouse movement. On Linux, install xdotool (it only works on X11).",
   "openPermission": "Open the setting",
-  "turnOn": "Stay active in Slack: turn on",
-  "turnOff": "Stay active in Slack: turn off"
+  "enable": "Keep me active",
+  "enableHint": "Keeps you active (green) in Slack and other chat apps while you are away from the computer."
 }

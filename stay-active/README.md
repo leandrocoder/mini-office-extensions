@@ -1,7 +1,7 @@
 # Stay active
 
-A button on the top bar that keeps you active (green) in Slack and other chat apps while you are away
-from the computer. It starts off; click it to turn it on or off (also in the command palette, ⌘P).
+Keeps you active (green) in Slack and other chat apps while you are away from the computer. It starts
+off: turn it on or off with **Keep me active**, in **Settings** on this page (Extensions > Stay active).
 The choice is kept when the app opens again.
 
 Slack shows you as away after 10 minutes without mouse or keyboard, or when the computer is locked.
@@ -10,7 +10,8 @@ Keeping the computer awake is not enough. While this is on:
 - the screen does not turn off by itself, so the computer does not lock for that reason
 - when nobody touches the computer for a minute, the mouse moves one pixel and back
 
-The dot on the button: green, working; yellow, it needs you (hover to see why); hollow, off.
+The settings say how it is going, and a message shows up if it stops working or needs a permission.
+Older versions of the app have no settings on this page: there it is a button on the top bar.
 
 ## Before you turn it on
 
