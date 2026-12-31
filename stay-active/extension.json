@@ -5,7 +5,7 @@
     "pt-BR": "Sempre ativo",
     "es": "Siempre activo"
   },
-  "version": "1.1.0",
+  "version": "1.1.1",
   "author": "Mini Office",
   "description": {
     "en": "Keeps you active (green) in Slack and other chat apps while you are away from the computer: it keeps the screen on and nudges the mouse when nobody is using it. Off until you turn it on in its settings, on this page.",

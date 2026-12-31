@@ -7,7 +7,9 @@
   "detail.ok": "La pantalla queda encendida y desbloqueada mientras esto esté encendido.",
   "detail.permission": "Activa Mini Office en Ajustes del Sistema > Privacidad y seguridad > Accesibilidad. Hasta entonces apareces como ausente después de un rato.",
   "detail.locked": "Las apps de chat te muestran como ausente mientras la computadora está bloqueada.",
-  "detail.failed": "La computadora no aceptó el movimiento del mouse. En Linux, instala xdotool (solo funciona en X11).",
+  "detail.failed.mac": "La Mac no aceptó el movimiento del mouse. La extensión lo intenta de nuevo sola. Si continúa, desactiva y activa Mini Office en Ajustes del Sistema > Privacidad y seguridad > Accesibilidad.",
+  "detail.failed.windows": "Windows no aceptó el movimiento del mouse. La extensión lo intenta de nuevo sola.",
+  "detail.failed.linux": "La computadora no aceptó el movimiento del mouse. Instala xdotool (solo funciona en X11).",
   "openPermission": "Abrir el ajuste",
   "enable": "Mantenerme siempre activo",
   "enableHint": "Te mantiene activo (verde) en Slack y otras apps de chat mientras estás lejos de la computadora."

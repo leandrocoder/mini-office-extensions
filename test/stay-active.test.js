@@ -6,7 +6,9 @@ const { nudge, nudgeCommand } = require('../stay-active/nudge');
 function fixture(over = {}) {
   const s = { idle: 0, locked: false, trusted: true, works: true, nudges: 0, held: false, ...over };
   const changes = [];
+  const failures = [];
   const presence = createPresence({
+    onFailure: (reason) => failures.push(reason),
     onChange: (x) => changes.push(x.status),
     system: {
       idle: () => s.idle,
@@ -20,7 +22,7 @@ function fixture(over = {}) {
       },
     },
   });
-  return { s, presence, changes };
+  return { s, presence, changes, failures };
 }
 
 test('nudges only when it is on and nobody is using the computer', async (t) => {
@@ -62,16 +64,35 @@ test('asks for the permission, and works once it is given', async (t) => {
 
 test('tells when the nudge has no effect or fails, and when the computer is locked', async (t) => {
   for (const works of [false, 'throws']) {
-    const { s, presence } = fixture({ idle: 500, works });
+    const { s, presence, failures } = fixture({ idle: 500, works });
     t.after(() => presence.set(false));
     presence.set(true);
     await presence.tick();
+    assert.equal(presence.state().status, 'ok'); // a single failure is not shown, only noted
+    await presence.tick();
+    assert.equal(failures.length, 2);
     assert.equal(presence.state().status, 'failed');
     s.locked = true;
     await presence.tick();
     assert.equal(presence.state().status, 'locked');
-    assert.equal(s.nudges, 1);
+    assert.equal(s.nudges, 2);
   }
+});
+
+test('a failure in between does not count, and a nudge that works clears the problem', async (t) => {
+  const { s, presence, changes } = fixture({ idle: 500 });
+  t.after(() => presence.set(false));
+  presence.set(true);
+  for (const works of [false, true, false, true]) {
+    Object.assign(s, { works, idle: 500 });
+    await presence.tick();
+  }
+  assert.deepEqual(changes, ['ok']);
+  for (const works of [false, false, true]) {
+    Object.assign(s, { works, idle: 500 });
+    await presence.tick();
+  }
+  assert.deepEqual(changes, ['ok', 'failed', 'ok']);
 });
 
 test('each system has its command, and a failed one rejects', async () => {

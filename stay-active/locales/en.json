@@ -7,7 +7,9 @@
   "detail.ok": "The screen stays on and unlocked while this is on.",
   "detail.permission": "Turn on Mini Office in System Settings > Privacy & Security > Accessibility. Until then you show as away after a while.",
   "detail.locked": "Chat apps show you as away while the computer is locked.",
-  "detail.failed": "The computer did not accept the mouse movement. On Linux, install xdotool (it only works on X11).",
+  "detail.failed.mac": "The Mac did not accept the mouse movement. It tries again by itself. If this goes on, turn Mini Office off and on in System Settings > Privacy & Security > Accessibility.",
+  "detail.failed.windows": "Windows did not accept the mouse movement. It tries again by itself.",
+  "detail.failed.linux": "The computer did not accept the mouse movement. Install xdotool (it only works on X11).",
   "openPermission": "Open the setting",
   "enable": "Keep me active",
   "enableHint": "Keeps you active (green) in Slack and other chat apps while you are away from the computer."

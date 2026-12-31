@@ -6,6 +6,8 @@ const { createPresence } = require('./presence');
 
 const isMac = process.platform === 'darwin';
 const ACCESSIBILITY = 'x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility';
+// What to do about a failure depends on the system.
+const withSystem = (state) => ({ ...state, system: isMac ? 'mac' : process.platform === 'win32' ? 'windows' : 'linux' });
 
 function activate(ctx) {
   let blocker = null;
@@ -23,14 +25,21 @@ function activate(ctx) {
       }
     },
   };
-  const presence = createPresence({ system, onChange: (state) => ctx.send('state', state), log: ctx.log });
+  const presence = createPresence({ system, onChange: (state) => ctx.send('state', withSystem(state)), onFailure });
 
-  ctx.handle('state', () => presence.state());
+  // Kept in the storage: by the time someone looks into it, the log is gone.
+  function onFailure(reason) {
+    ctx.log('nudge failed:', reason);
+    ctx.storage.set('lastFailure', { at: new Date().toISOString(), reason });
+  }
+
+
+  ctx.handle('state', () => withSystem(presence.state()));
   ctx.handle('set', (on) => {
     ctx.storage.set('on', !!on);
     // The first time, macOS shows its own window asking for the permission.
     if (on && isMac) systemPreferences.isTrustedAccessibilityClient(true);
-    return presence.set(on);
+    return withSystem(presence.set(on));
   });
   ctx.handle('permission', () => {
     if (isMac) shell.openExternal(ACCESSIBILITY);

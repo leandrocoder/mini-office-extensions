@@ -5,13 +5,15 @@ MiniOffice.extension((ext) => {
   let removeButton = null;
 
   const title = () => ext.t(`title.${state.status}`);
-  const needsPermission = () => state.status === 'permission';
+  const detail = () => ext.t(state.status === 'failed' ? `detail.failed.${state.system}` : `detail.${state.status}`);
+  // On a Mac, a failure is solved in the same place as the permission.
+  const needsPermission = () => state.status === 'permission' || (state.status === 'failed' && state.system === 'mac');
   const openPermission = () => ext.invoke('permission');
 
   function warn() {
     ext.ui.toast({
       text: title(),
-      detail: ext.t(`detail.${state.status}`),
+      detail: detail(),
       tone: 'error',
       ...(needsPermission() ? { duration: 0, actions: [{ label: ext.t('openPermission'), run: openPermission }] } : {}),
     });
@@ -33,7 +35,7 @@ MiniOffice.extension((ext) => {
     input.checked = state.on;
     input.addEventListener('change', () => set(input.checked));
     label.append(input, el('span', '', ext.t('enable')));
-    body.append(label, el('p', 'hint', state.on ? `${title()}. ${ext.t(`detail.${state.status}`)}` : ext.t('enableHint')));
+    body.append(label, el('p', 'hint', state.on ? `${title()}. ${detail()}` : ext.t('enableHint')));
     if (needsPermission()) body.append(button('store-btn', ext.t('openPermission'), openPermission));
   }
 
