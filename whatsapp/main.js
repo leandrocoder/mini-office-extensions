@@ -60,7 +60,8 @@ function activate(ctx) {
     return new Promise((resolve, reject) => {
       if (!worker) return reject(Object.assign(new Error('worker stopped'), { code: 'notConnected' }));
       const id = ++lastId;
-      const timer = setTimeout(() => finish(id, (call) => call.reject(Object.assign(new Error('timeout'), { code: method === 'send' ? 'unconfirmed' : 'failed' }))), CALL_TIMEOUT_MS);
+      // A send has its own limit in the worker, longer for a large video.
+      const timer = method === 'send' ? null : setTimeout(() => finish(id, (call) => call.reject(Object.assign(new Error('timeout'), { code: 'failed' }))), CALL_TIMEOUT_MS);
       calls.set(id, { resolve, reject, timer, method });
       worker.postMessage({ id, method, args });
     });

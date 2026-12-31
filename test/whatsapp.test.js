@@ -218,3 +218,64 @@ test('tools: reading is free, sending is not, errors are explained, only picture
   await run('send_message', { to: ANA, text: 'segredo', image_path: path.join(dir, 'ok.png') });
   assert.deepEqual([sent.length, sent[0].by, sent[0].to, JSON.stringify(sent).includes('segredo')], [1, 'Rui', 'Ana', false]);
 });
+
+test('a video plays in the chat up to 64 MB, and goes as a document above it; texts do not wait for it', async (t) => {
+  const { client, s } = await setup(t);
+  await client.send({ to: '5511999990001', text: 'oi' }); // now the chat is known
+  s.sent.length = 0;
+  const video = (size, mime = 'video/mp4') => client.send({ to: ANA, text: 'olha', video: { file: '/v/teste.mp4', mime, size } });
+  const MB = 1024 * 1024;
+  await video(64 * MB);
+  await video(64 * MB + 1);
+  await video(MB, 'video/quicktime');
+  assert.deepEqual(s.sent.map((x) => x.content), [
+    { video: { url: '/v/teste.mp4' }, mimetype: 'video/mp4', caption: 'olha' },
+    { document: { url: '/v/teste.mp4' }, mimetype: 'video/mp4', fileName: 'teste.mp4', caption: 'olha' },
+    { document: { url: '/v/teste.mp4' }, mimetype: 'video/quicktime', fileName: 'teste.mp4', caption: 'olha' },
+  ]);
+  s.hang = true;
+  let settled = false;
+  const slow = video(20000).catch((err) => err).finally(() => (settled = true)); // 60 ms, plus 200 for its size
+  await settle();
+  s.hang = false;
+  await client.send({ to: ANA, text: 'texto' });
+  await new Promise((r) => setTimeout(r, 80));
+  assert.equal(settled, false);
+  assert.equal((await slow).code, 'unconfirmed');
+});
+
+test('tools: only real videos go out, and a slow one is not sent twice', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wa-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const calls = [];
+  const sent = [];
+  const ends = [];
+  const tools = createTools({ uploadsDir: () => dir, record: (x) => sent.push(x), answerMs: 20, client: (method, args) => new Promise((resolve, reject) => (calls.push(args), ends.push({ resolve, reject }))) });
+  const send = (args) => tools.find((x) => x.name === 'whatsapp_send_message').run({ id: 'e1', name: 'Rui' }, { to: ANA, ...args });
+  const file = (name, data, size) => {
+    const full = path.join(dir, name);
+    fs.writeFileSync(full, data);
+    if (size) fs.truncateSync(full, size); // sparse: takes no disk space
+    return full;
+  };
+  const ftyp = (brand) => Buffer.concat([Buffer.from([0, 0, 0, 32]), Buffer.from(`ftyp${brand}`)]);
+  const GB = 1024 ** 3;
+  await assert.rejects(send({ video_path: file('key.mp4', 'PRIVATE KEY OF SOMEONE') }), /MP4, MOV/);
+  await assert.rejects(send({ video_path: file('foto.mp4', ftyp('heic')) }), /MP4, MOV/);
+  await assert.rejects(send({ video_path: 'v.mp4' }), /full path/);
+  await assert.rejects(send({ video_path: file('huge.mp4', ftyp('isom'), 2 * GB + 1) }), /up to 2 GB/);
+  const ok = file('ok.mp4', ftyp('isom'), 2 * GB);
+  await assert.rejects(send({ video_path: ok, image_path: ok }), /separate messages/);
+  assert.equal(calls.length, 0);
+
+  assert.equal(JSON.parse(await send({ video_path: ok })).uploading, true);
+  assert.equal(JSON.parse(await send({ video_path: ok })).uploading, true);
+  assert.deepEqual(calls.map((c) => c.video), [{ file: ok, mime: 'video/mp4', size: 2 * GB }]);
+  ends[0].resolve({ chat: ANA, name: 'Ana', id: '1' });
+  assert.equal(JSON.parse(await send({ video_path: ok })).sent, true);
+  assert.deepEqual([calls.length, sent.length], [1, 1]);
+  const again = send({ video_path: ok }); // asked for on purpose, after the first arrived
+  await new Promise((r) => setImmediate(r));
+  ends[1].reject(Object.assign(new Error('x'), { code: 'notConnected' }));
+  await assert.rejects(again, /Nothing was sent/);
+});

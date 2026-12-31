@@ -18,10 +18,16 @@ Employees already open when the extension is turned on see the tools after they 
 | `whatsapp_new_messages` | What arrived since the last check | No |
 | `whatsapp_search` | People and groups by name or number | No |
 | `whatsapp_download_media` | Saves the file of a message | No |
-| `whatsapp_send_message` | Text, or a PNG or JPEG with a caption | As the employee's permission mode says |
+| `whatsapp_send_message` | Text, or a picture (PNG, JPEG) or video with a caption | As the employee's permission mode says |
 
 Messages go out one at a time, with a short pause. The screen lists who sent to whom, never the text.
 Reading does not mark a chat as read.
+
+**Videos** (MP4, MOV, WebM, MKV) have no limit but WhatsApp's own. An MP4 of up to 64 MB plays in the
+chat; a larger one, or another format, goes as a document, up to 2 GB, with nothing lost. It needs
+free disk space for two copies while it goes up. A slow upload goes on by itself: the employee is told to
+ask again, and the video is not sent twice. The picture shown before it plays needs `ffmpeg` on the
+computer.
 
 ## How it works
 

@@ -9,6 +9,8 @@ const { describe, MEDIA } = require('./content');
 const SEND_TIMEOUT_MS = 50000;
 const SEND_GAP_MS = 1500; // many employees at once must not look like a burst to WhatsApp
 const MAX_MEDIA = 64 * 1024 * 1024;
+const MAX_VIDEO = 64 * 1024 * 1024; // what WhatsApp takes as a video; a larger one goes as a document
+const UPLOAD_BYTES_PER_MS = 100; // the slowest upload worth waiting for: 100 KB/s
 const RETRY_MAX_MS = 60000;
 const EXT = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'video/mp4': 'mp4', 'audio/ogg': 'ogg', 'audio/mpeg': 'mp3', 'audio/mp4': 'm4a', 'application/pdf': 'pdf' };
 
@@ -29,7 +31,8 @@ function createClient({ baileys, dir, onState = () => {}, qrImage = async (s) =>
 
   let sock = null;
   let auth = null;
-  let sends = Promise.resolve();
+  // Two lines, so a large video going up doesn't hold the texts.
+  const lines = { text: Promise.resolve(), video: Promise.resolve() };
   let shut = false;
   // status: 'off' (not linked), 'connecting', 'qr', 'on', 'offline' (will try again), 'replaced'.
   let state = { status: 'off', qr: null, me: null, notice: null };
@@ -257,14 +260,25 @@ function createClient({ baileys, dir, onState = () => {}, qrImage = async (s) =>
     return store.canon(found.jid);
   }
 
-  async function deliver({ to, text = '', image }) {
+  // video: { file, mime, size }. The library reads it from the disk piece by piece, so its size doesn't
+  // weigh on the memory.
+  function content(body, image, video) {
+    const caption = body || undefined;
+    if (image) return { image: Buffer.from(image), caption };
+    if (!video) return { text: body };
+    const media = { url: video.file };
+    if (video.mime === 'video/mp4' && video.size <= MAX_VIDEO) return { video: media, mimetype: video.mime, caption };
+    return { document: media, mimetype: video.mime, fileName: path.basename(video.file), caption };
+  }
+
+  async function deliver({ to, text = '', image, video }) {
     const jid = await address(to);
     const body = String(text);
-    if (!body.trim() && !image) throw fault('emptyMessage');
+    if (!body.trim() && !image && !video) throw fault('emptyMessage');
     let timer;
-    const late = new Promise((_, reject) => (timer = setTimeout(() => reject(fault('unconfirmed')), timeoutMs)));
+    const late = new Promise((_, reject) => (timer = setTimeout(() => reject(fault('unconfirmed')), timeoutMs + (video ? video.size / UPLOAD_BYTES_PER_MS : 0))));
     try {
-      const sent = await Promise.race([online().sendMessage(jid, image ? { image: Buffer.from(image), caption: body || undefined } : { text: body }), late]);
+      const sent = await Promise.race([online().sendMessage(jid, content(body, image, video)), late]);
       if (!sent?.key?.id) throw fault('unconfirmed');
       keep(sent, true);
       return { chat: jid, name: store.nameOf(jid), kind: isGroup(jid) ? 'group' : 'person', id: sent.key.id };
@@ -273,11 +287,12 @@ function createClient({ baileys, dir, onState = () => {}, qrImage = async (s) =>
     }
   }
 
-  // One at a time, with a pause between them.
+  // One at a time in each line, with a pause between them.
   function send(args) {
     online();
-    const run = sends.then(() => deliver(args));
-    sends = run.then(() => wait(gapMs), () => {});
+    const line = args.video ? 'video' : 'text';
+    const run = lines[line].then(() => deliver(args));
+    lines[line] = run.then(() => wait(gapMs), () => {});
     return run;
   }
 

@@ -3,6 +3,9 @@
 // with the folder for the data and talks to it by messages: { id, method, args } -> { id, result }
 // or { id, error, code }, and { state } whenever it changes.
 process.umask(0o077); // only this user reads the session and the chats
+// ffmpeg makes the picture shown before a video plays; an app opened from the Dock doesn't have these
+// folders in its PATH. Without ffmpeg the video goes without the picture.
+if (process.platform === 'darwin') process.env.PATH = `${process.env.PATH || ''}:/opt/homebrew/bin:/usr/local/bin`;
 const { baileys, QRCode } = require('./vendor/node-deps');
 const { createClient } = require('./client');
 
