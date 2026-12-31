@@ -64,3 +64,34 @@ test('index keeps the office and agent the person picked', async () => {
   assert.deepStrictEqual(again.list('/a'), []);
   assert.strictEqual(again.list('/b').length, 1);
 });
+
+test('refresh reads one session at a time, and once for calls made together', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mo-artifacts-'));
+  const sessions = [1, 2, 3].map((n) => {
+    const file = path.join(dir, `${n}.jsonl`);
+    fs.writeFileSync(file, [use('a', { file_path: '/x/r.html' }), result('a', '2026-11-12T15:00:00Z', { url: `https://claude.ai/artifact/AbCdEf12345${n}` })].join('\n'));
+    return { file, agentId: 'ana', office: '/a' };
+  });
+  const real = fs.promises.readFile;
+  let open = 0;
+  let most = 0;
+  let reads = 0;
+  t.mock.method(fs.promises, 'readFile', async (...args) => {
+    reads++;
+    most = Math.max(most, ++open);
+    try {
+      return await real(...args);
+    } finally {
+      open--;
+    }
+  });
+  const index = createArtifactIndex(path.join(dir, 'artifacts.json'));
+  await Promise.all([1, 2, 3].map(() => index.refresh({ sessions })));
+  assert.strictEqual(most, 1);
+  assert.strictEqual(reads, 3);
+  assert.strictEqual(index.list('/a').length, 3);
+
+  // A refresh that fails does not block the next one.
+  await assert.rejects(index.refresh({ locals: [null] }));
+  await index.refresh({ sessions });
+});

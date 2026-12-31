@@ -129,7 +129,7 @@ function createArtifactIndex(file) {
 
   // Junta o que existe agora ao índice. locals: [{ file, name, at, agentId, office }];
   // sessions: [{ file, agentId, office }]. Um local que sumiu sai do índice; um online fica.
-  async function refresh({ locals = [], sessions = [] }) {
+  async function refreshNow({ locals = [], sessions = [] }) {
     let changed = false;
     const put = (key, found) => {
       const prev = items[key];
@@ -159,13 +159,24 @@ function createArtifactIndex(file) {
         changed = true;
       }
     }
-    const lists = await Promise.all(sessions.map((s) => onlineIn(s.file)));
+    // Uma sessão por vez: juntas passam de 2 GB e derrubam o app por falta de memória.
+    const lists = [];
+    for (const s of sessions) lists.push(await onlineIn(s.file));
     sessions.forEach((s, i) => {
       for (const o of lists[i]) {
         put(o.url, { kind: 'online', url: o.url, name: o.title, at: o.at, agentId: s.agentId || null, office: s.office || null });
       }
     });
     if (changed) save();
+  }
+
+  // Um refresh por vez: a tela pede a lista de novo antes de a primeira leitura acabar, e o
+  // seguinte já encontra as sessões lidas em `parsed`.
+  let last = Promise.resolve();
+  function refresh(found) {
+    const run = last.then(() => refreshNow(found));
+    last = run.catch(() => {});
+    return run;
   }
 
   // Os artefatos de um escritório, os mais novos primeiro.
