@@ -29,6 +29,41 @@ free disk space for two copies while it goes up. A slow upload goes on by itself
 ask again, and the video is not sent twice. The picture shown before it plays needs `ffmpeg` on the
 computer.
 
+## Talk to an employee from WhatsApp
+
+Create a group whose name has the office's name and the employee's, like **Studio - Bernardo** (case,
+accents, emoji and punctuation don't matter). What you write there goes to that employee as a request, and
+their answer comes back to the group. Pictures, videos, audio and documents go along as files.
+
+- Messages are handed over as they arrive, and every 5 minutes the extension looks for any left behind.
+- If the employee is out, they are opened. If they are busy, the group is told and the message waits.
+- An approval or a question shows in the group: answer with the option's number, or yes / no.
+- Only **your** messages are requests. Others in the group are not obeyed, but they see the answers.
+- The answers go out with your own number, so the phone doesn't ring for them.
+- It works while Mini Office is open. What you wrote before turning it on is not handed over.
+
+The extension's screen lists the groups it found, and turns this off.
+
+**Voice messages** reach the employee as text, next to the file. They are transcribed on this computer
+and sent nowhere. It needs `ffmpeg`, `whisper-cli` ([whisper.cpp](https://github.com/ggml-org/whisper.cpp),
+`brew install whisper-cpp ffmpeg` on a Mac) and one of its `ggml-*.bin` models in the `models` folder of the
+extension's data (`<data>/extension-data/whatsapp/models`). Without them the employee gets only the file,
+and is told so. An approval is answered in writing, not by voice.
+
+```mermaid
+sequenceDiagram
+  participant You as You (phone)
+  participant W as worker.js
+  participant B as bridge.js
+  participant E as Employee
+  You->>W: message in "Studio - Bernardo"
+  W->>B: order (or the look every 5 minutes)
+  B->>B: voice to text (transcribe.js)
+  B->>E: agents.deliver, when free
+  E-->>B: run event: waiting or review
+  B-->>You: question or answer, in the group
+```
+
 ## How it works
 
 ```mermaid

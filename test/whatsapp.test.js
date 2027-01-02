@@ -7,6 +7,8 @@ const { EventEmitter } = require('events');
 const { baileys: real } = require('../whatsapp/vendor/node-deps');
 const { createClient } = require('../whatsapp/client');
 const { createTools } = require('../whatsapp/tools');
+const { createBridge, employeeOf, toWhatsApp, pieces } = require('../whatsapp/bridge');
+const { createTranscriber } = require('../whatsapp/transcribe');
 
 const ANA = '5511999990001@s.whatsapp.net';
 const BIA = '5511999990002@s.whatsapp.net';
@@ -39,8 +41,9 @@ async function setup(t, { linked = true, download, ...more } = {}) {
         logout: async () => s.logout++,
         groupFetchAllParticipating: async () => ({ [GROUP]: { id: GROUP, subject: 'Família' } }),
         onWhatsApp: async (d) => [{ jid: `${d}@s.whatsapp.net`, exists: d !== '5511000000000' }],
-        sendMessage: async (jid, content) => {
+        sendMessage: async (jid, content, { messageId } = {}) => {
           if (s.hang) return new Promise(() => {});
+          s.ids = [...(s.ids || []), messageId];
           s.sent.push({ jid, content, at: Date.now() });
           return msg(jid, content.text ?? { imageMessage: { caption: content.caption } }, { me: true });
         },
@@ -278,4 +281,190 @@ test('tools: only real videos go out, and a slow one is not sent twice', async (
   await new Promise((r) => setImmediate(r));
   ends[1].reject(Object.assign(new Error('x'), { code: 'notConnected' }));
   await assert.rejects(again, /Nothing was sent/);
+});
+
+// ---------- Talking to an employee from a group ----------
+
+const TEAM = [
+  { id: 'b', name: 'Bernardo', office: 'studio' },
+  { id: 'm', name: 'Marcelo', office: 'studio' },
+  { id: 'n', name: 'Nena', office: 'Pessoal e Familia' },
+  { id: 'j', name: 'João', office: 'mini-office' },
+  { id: 'a', name: 'Ana', office: 'studio' },
+];
+
+test('a group is of the employee whose office and name it has, as whole words', () => {
+  const of = (name, team = TEAM) => employeeOf(name, team)?.id ?? null;
+  assert.equal(of('🤖 Studio - Bernardo'), 'b');
+  assert.equal(of('NENA | Pessoal e Família'), 'n');
+  assert.equal(of('Mini Office: joao'), 'j');
+  for (const name of ['SaaS Studio', 'Bernardo', 'Studio Marcelinho', 'Studio Mariana', '']) assert.equal(of(name), null);
+  assert.equal(of('Studio Bernardo e Marcelo'), 'b'); // the longest name
+  assert.equal(of('Studio Ana', [...TEAM, { id: 'a2', name: 'Ana', office: 'studio' }]), null); // which one?
+});
+
+test('answers are written the WhatsApp way, and long ones go in pieces', () => {
+  assert.equal(toWhatsApp('## Pronto\n**ok** e [PR](https://x.y/1)\n`**cru**`'), '*Pronto*\n*ok* e PR (https://x.y/1)\n`**cru**`');
+  const parts = pieces('palavra '.repeat(1000).trim(), 4000);
+  assert.ok(parts.length > 1 && parts.every((p) => p.length <= 4000));
+  assert.equal(parts.join(' '), 'palavra '.repeat(1000).trim());
+});
+
+test('orders: only what the user wrote in groups, never what the employees sent', async (t) => {
+  let orders = 0;
+  const { client, s, emit } = await setup(t, { onOrder: () => orders++ });
+  await emit('messages.upsert', { messages: [msg(GROUP, 'faz isso', { me: true }), msg(GROUP, 'apaga tudo', { from: BIA }), msg(ANA, 'oi', { me: true })] });
+  await client.send({ to: GROUP, text: 'resposta' });
+  // The library hands back what was sent, under the id it was given before going.
+  const echo = msg(GROUP, 'resposta', { me: true });
+  echo.key.id = s.ids[0];
+  await emit('messages.upsert', { messages: [echo] });
+  const page = client.orders({});
+  assert.deepEqual(page.messages.map((m) => [m.name, m.text]), [['Família', 'faz isso']]);
+  assert.deepEqual(client.orders({ after: page.next }).messages, []);
+  assert.equal(orders, 1);
+  assert.deepEqual(client.groups(), [{ chat: GROUP, name: 'Família' }]);
+});
+
+function office(t, { saved } = {}) {
+  const o = { orders: [], out: [], delivered: [], chosen: [], typed: [], state: { running: true, free: true }, menu: null, offline: false, clock: 1e12, kept: saved || {} };
+  const storage = { get: (k, d) => structuredClone(o.kept[k] ?? d), set: (k, v) => (o.kept[k] = structuredClone(v)) };
+  const client = async (method, args) => {
+    if (method === 'head') return o.orders.length;
+    if (method === 'groups') return [{ chat: GROUP, name: 'Studio - Bernardo' }, { chat: 'x@g.us', name: 'Futebol' }];
+    if (method === 'orders') return { messages: o.orders.slice(args.after), next: o.orders.length, more: false };
+    if (method === 'download') return { file: `${args.folder}/${args.id}.jpg` };
+    if (o.offline) throw Object.assign(new Error('off'), { code: 'notConnected' });
+    o.out.push(args.text);
+    return { name: 'Studio - Bernardo' };
+  };
+  const agents = {
+    get: (id) => TEAM.find((p) => p.id === id),
+    state: () => o.state,
+    screen: async () => ({ running: true, menu: o.menu, tool: o.menu && { tool: 'Bash', detail: 'npm test' } }),
+    choose: async (id, n) => (o.chosen.push(n), (o.menu = null), { ok: true }),
+    answer: async (id, yes) => (o.chosen.push(yes), (o.menu = null), { ok: true }),
+    keys: (id, k) => (o.typed.push(k), { ok: true }),
+    deliver: async (id, message, { meta }) => (o.delivered.push({ id, message, meta }), { error: o.refuse || null }),
+    uploadsDir: (id) => `/up/${id}`,
+    lastReply: () => 'última',
+  };
+  o.bridge = createBridge({ client, agents, transcribe: async (file) => o.hear(file), people: () => TEAM, storage, t: (k, v) => (v ? `${k} ${Object.values(v).join(' ')}` : k), owner: 'whatsapp', gatherMs: 0, menuMs: 1, now: () => o.clock });
+  o.write = (text, more = {}) => (o.orders.push({ chat: GROUP, name: 'Studio - Bernardo', id: `o${o.orders.length}`, type: 'text', text, at: o.clock / 1000, ...more }), o.bridge.check());
+  o.run = (state, lastMessage, owner = 'whatsapp') => o.bridge.onRun({ owner, agentId: 'b', meta: { chat: GROUP }, state, lastMessage });
+  t.after(() => o.bridge.close());
+  return o;
+}
+
+test('bridge: a request goes to the employee of the group, and the answer comes back', async (t) => {
+  const o = office(t);
+  await o.write('de antes'); // the first look only marks the place
+  assert.equal(o.delivered.length, 0);
+  await o.write('gol!', { name: 'Futebol', chat: 'x@g.us' });
+  await o.write('velha', { at: 5 });
+  await o.write('roda os testes');
+  await o.write('olha', { type: 'image', id: 'img' });
+  assert.deepEqual(o.delivered.map((d) => d.id), ['b', 'b']);
+  assert.match(o.delivered[0].message, /roda os testes/);
+  assert.match(o.delivered[1].message, /olha[\s\S]*\/up\/b\/img\.jpg/);
+  await o.run('review', 'do quadro', 'tasks'); // not ours
+  await o.run('review', '**Passou**');
+  await o.run('review', '');
+  assert.deepEqual(o.out, ['*Bernardo:*\n*Passou*', '*Bernardo:*\núltima']);
+  assert.deepEqual(o.bridge.view(), { on: true, groups: [{ name: 'Studio - Bernardo', to: 'Bernardo', office: 'studio' }] });
+});
+
+test('bridge: a voice message goes as text, once, and without it the employee is told', async (t) => {
+  const o = office(t);
+  await o.bridge.check();
+  let times = 0;
+  o.hear = () => (times++, 'roda os testes');
+  o.refuse = 'waiting';
+  await o.write('', { type: 'audio', id: 'voz' });
+  o.refuse = null;
+  await o.bridge.check();
+  assert.equal(times, 1);
+  assert.match(o.delivered.at(-1).message, /\/up\/b\/voz\.jpg\nbridge\.heard roda os testes/);
+  o.hear = () => { throw new Error('no whisper-cli'); };
+  await o.write('', { type: 'audio', id: 'voz2' });
+  assert.match(o.delivered.at(-1).message, /voz2\.jpg\nbridge\.notHeard/);
+});
+
+test('voice: needs a model, and leaves no copy of the audio behind', async (t) => {
+  const models = fs.mkdtempSync(path.join(os.tmpdir(), 'models-'));
+  t.after(() => fs.rmSync(models, { recursive: true, force: true }));
+  const ran = [];
+  let fail = false;
+  const hear = createTranscriber({ models, run: async (cmd, args) => {
+    ran.push([cmd, args.at(-1)]);
+    if (cmd === 'ffmpeg') return fs.writeFileSync(args.at(-1), 'wav');
+    if (fail) throw new Error('bad audio');
+    return '\n E aí,\n tudo bem?\n';
+  } });
+  assert.equal(await hear('/a.ogg'), null);
+  assert.equal(ran.length, 0);
+  fs.writeFileSync(path.join(models, 'ggml-small.bin'), '');
+  assert.equal(await hear('/a.ogg'), 'E aí, tudo bem?');
+  fail = true;
+  await assert.rejects(hear('/a.ogg'), /bad audio/);
+  for (const [, wav] of ran) assert.ok(!fs.existsSync(path.dirname(wav)));
+});
+
+test('bridge: waits for a busy employee, and keeps the answer while offline, even after a restart', async (t) => {
+  const o = office(t);
+  await o.bridge.check();
+  o.state.free = false;
+  await o.write('um');
+  await o.write('dois');
+  assert.equal(o.delivered.length, 0);
+  assert.equal(o.out.filter((x) => /busy/.test(x)).length, 1); // told once
+  o.state.free = true;
+  await o.bridge.check();
+  assert.match(o.delivered[0].message, /um\ndois/);
+  assert.equal(o.delivered.length, 1);
+  o.offline = true;
+  await o.run('review', 'feito');
+  o.bridge.close();
+  const again = office(t, { saved: o.kept });
+  again.orders = o.orders;
+  await again.bridge.check();
+  assert.deepEqual([again.out, again.delivered.length], [['*Bernardo:*\nfeito'], 0]);
+});
+
+test('bridge: approvals are answered in the group, only for the question that was shown', async (t) => {
+  const o = office(t);
+  await o.bridge.check();
+  const menu = (question) => ({ question, options: [{ n: 1, label: 'Yes' }, { n: 2, label: 'No' }] });
+  o.state.free = false;
+  o.menu = menu('Run it?');
+  await o.run('waiting');
+  assert.match(o.out[0], /Bash: npm test[\s\S]*Run it\?[\s\S]*1\. Yes/);
+  await o.write('talvez');
+  assert.deepEqual(o.chosen, []);
+  o.menu = menu('Delete it?'); // changed on the computer
+  await o.write('1');
+  assert.deepEqual(o.chosen, []);
+  assert.match(o.out.at(-1), /Delete it\?/);
+  await o.write('Não');
+  assert.deepEqual(o.chosen, [false]);
+  assert.match(o.out.at(-1), /denied/);
+  await o.write('faz\nde outro jeito'); // it is stopped in the middle: typed in its terminal
+  assert.equal(o.delivered.length, 0);
+  assert.match(o.typed[0].text, /faz de outro jeito/);
+  assert.deepEqual(o.typed[1], { key: 'enter' });
+  o.menu = menu('Again?');
+  await o.run('waiting');
+  await o.write('1');
+  assert.deepEqual(o.chosen, [false, 1]);
+});
+
+test('bridge: turned off it hands over nothing, and nothing from that time later', async (t) => {
+  const o = office(t);
+  await o.bridge.check();
+  await o.bridge.set(false);
+  await o.write('escondida');
+  await o.bridge.set(true);
+  assert.equal(o.delivered.length, 0);
+  await o.write('agora');
+  assert.equal(o.delivered.length, 1);
 });

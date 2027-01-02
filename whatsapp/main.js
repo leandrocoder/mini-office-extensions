@@ -4,6 +4,8 @@ const fs = require('fs');
 const path = require('path');
 const { utilityProcess } = require('electron');
 const { createTools } = require('./tools');
+const { createBridge } = require('./bridge');
+const { createTranscriber } = require('./transcribe');
 
 const RESTART_MS = 5000;
 const CALL_TIMEOUT_MS = 120000;
@@ -17,7 +19,7 @@ function activate(ctx) {
   let lastId = 0;
   const calls = new Map(); // id -> { resolve, reject, timer }
 
-  const show = () => ({ ...state, sent: ctx.storage.get('sent', []).slice(0, 20) });
+  const show = () => ({ ...state, sent: ctx.storage.get('sent', []).slice(0, 20), bridge: bridge.view() });
   const changed = () => ctx.send('state', show());
 
   function finish(id, fn) {
@@ -35,9 +37,12 @@ function activate(ctx) {
     for (const out of [current.stdout, current.stderr]) out?.on('data', (d) => ctx.log(String(d).trim().slice(0, 500)));
     current.on('message', (m) => {
       if (m.state) {
+        const back = m.state.status === 'on' && state.status !== 'on';
         state = m.state;
+        if (back) bridge.check();
         return changed();
       }
+      if (m.order) return void bridge.check();
       finish(m.id, (call) => (m.error ? call.reject(Object.assign(new Error(m.error), { code: m.code })) : call.resolve(m.result)));
     });
     current.on('exit', () => {
@@ -71,6 +76,20 @@ function activate(ctx) {
     ctx.storage.set('sent', [entry, ...ctx.storage.get('sent', [])].slice(0, SENT_KEPT));
     changed();
   };
+  // The groups named after an employee, like "Studio - Bernardo" (bridge.js).
+  const bridge = createBridge({
+    client,
+    agents: ctx.agents,
+    transcribe: createTranscriber({ models: path.join(dir, 'models') }),
+    people: () => ctx.agents.list().map((a) => ({ id: a.id, name: a.name, office: ctx.offices.get(a.cwd).name })),
+    storage: ctx.storage,
+    t: ctx.t,
+    owner: ctx.id,
+    record,
+    changed,
+    log: ctx.log,
+  });
+  ctx.on('run', (run) => bridge.onRun(run).catch((err) => ctx.log('run:', err.message)));
   for (const tool of createTools({ client, record, uploadsDir: (id) => ctx.agents.uploadsDir(id) })) ctx.mcp.tool(tool);
 
   ctx.handle('state', show);
@@ -79,16 +98,21 @@ function activate(ctx) {
   ctx.handle('unlink', async () => {
     await client('unlink');
     ctx.storage.set('sent', []);
+    bridge.reset();
     return show();
   });
 
+  ctx.handle('bridge', (on) => bridge.set(!!on).then(show));
+
   ctx.onDispose(async () => {
     closing = true;
+    bridge.close();
     const old = worker;
     await Promise.race([client('close').catch(() => {}), new Promise((r) => setTimeout(r, 3000))]);
     old?.kill();
   });
   open();
+  bridge.check();
 }
 
 module.exports = { activate };

@@ -1,7 +1,7 @@
 {
   "id": "whatsapp",
   "name": "WhatsApp",
-  "version": "1.1.0",
+  "version": "1.2.1",
   "author": "Mini Office",
   "description": {
     "en": "Links your WhatsApp with a QR code so every employee, in every office, can read your chats and send messages from your number. Runs inside Mini Office, with nothing else to install.",

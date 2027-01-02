@@ -19,7 +19,7 @@ const fault = (code, detail) => Object.assign(new Error(detail ? `${code}: ${det
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const seconds = (v) => Math.floor(Number(v?.toNumber ? v.toNumber() : v) || 0);
 
-function createClient({ baileys, dir, onState = () => {}, qrImage = async (s) => s, log = () => {}, gapMs = SEND_GAP_MS, timeoutMs = SEND_TIMEOUT_MS }) {
+function createClient({ baileys, dir, onState = () => {}, onOrder = () => {}, qrImage = async (s) => s, log = () => {}, gapMs = SEND_GAP_MS, timeoutMs = SEND_TIMEOUT_MS }) {
   const authFile = path.join(dir, 'session.sqlite');
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const store = openStore(path.join(dir, 'chats.sqlite'));
@@ -70,7 +70,8 @@ function createClient({ baileys, dir, onState = () => {}, qrImage = async (s) =>
     const mine = !!key.fromMe;
     const sender = mine ? null : key.participant || msg.participant || key.remoteJid;
     if (sender && msg.pushName) store.contact({ jid: sender, notify: msg.pushName });
-    store.message({ chat: key.remoteJid, id: key.id, mine, sender, at: seconds(msg.messageTimestamp), ...said, live, raw: pack(msg) });
+    const added = store.message({ chat: key.remoteJid, id: key.id, mine, sender, at: seconds(msg.messageTimestamp), ...said, live, raw: pack(msg) });
+    if (added && live && mine && isGroup(key.remoteJid) && !store.isSent(key.id)) onOrder();
   }
 
   const keepContacts = (list) => {
@@ -275,11 +276,16 @@ function createClient({ baileys, dir, onState = () => {}, qrImage = async (s) =>
     const jid = await address(to);
     const body = String(text);
     if (!body.trim() && !image && !video) throw fault('emptyMessage');
+    const sock = online();
+    // Written down before it goes: the library also hands back what was sent, as if it had arrived.
+    const messageId = baileys.generateMessageIDV2(sock.user?.id);
+    store.sent(messageId);
     let timer;
     const late = new Promise((_, reject) => (timer = setTimeout(() => reject(fault('unconfirmed')), timeoutMs + (video ? video.size / UPLOAD_BYTES_PER_MS : 0))));
     try {
-      const sent = await Promise.race([online().sendMessage(jid, content(body, image, video)), late]);
+      const sent = await Promise.race([sock.sendMessage(jid, content(body, image, video), { messageId }), late]);
       if (!sent?.key?.id) throw fault('unconfirmed');
+      store.sent(sent.key.id);
       keep(sent, true);
       return { chat: jid, name: store.nameOf(jid), kind: isGroup(jid) ? 'group' : 'person', id: sent.key.id };
     } finally {
@@ -334,6 +340,9 @@ function createClient({ baileys, dir, onState = () => {}, qrImage = async (s) =>
       return { chat: store.canon(chat), name: store.nameOf(chat), messages: list };
     },
     fresh: (a) => store.fresh(a),
+    head: () => store.head(),
+    orders: (a) => store.orders(a),
+    groups: () => store.groups(),
     search: ({ query, limit }) => store.search(query, limit),
     async close() {
       await stop();

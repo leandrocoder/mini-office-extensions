@@ -7,11 +7,11 @@ MiniOffice.extension((ext) => {
   let body = null;
   let busy = false;
 
-  async function act(channel) {
+  async function act(channel, ...args) {
     busy = true;
     paint();
     try {
-      state = await ext.invoke(channel);
+      state = await ext.invoke(channel, ...args);
     } catch (err) {
       ext.ui.toast?.({ text: t('failed'), detail: String(err?.message || err), tone: 'error' });
     }
@@ -44,6 +44,30 @@ MiniOffice.extension((ext) => {
     return box;
   }
 
+  // The groups named after an employee: what you write there goes to them.
+  function bridgeSection() {
+    const box = el('section', 'wa-section');
+    const { on, groups } = state.bridge;
+    const label = el('label', 'check');
+    const input = el('input');
+    input.type = 'checkbox';
+    input.checked = on;
+    input.disabled = busy;
+    input.addEventListener('change', () => act('bridge', input.checked));
+    label.append(input, el('span', '', t('groups.on')));
+    box.append(el('h3', '', t('groups')), label, el('p', 'hint', t('groups.how')));
+    if (!on) return box;
+    if (!groups.length) box.append(el('p', 'hint', t('groups.none')));
+    const list = el('ul', 'wa-sent');
+    for (const g of groups) {
+      const row = el('li');
+      row.append(el('span', '', g.name), el('span', 'wa-when', `${g.to} (${g.office})`));
+      list.append(row);
+    }
+    box.append(list);
+    return box;
+  }
+
   function sentSection() {
     const box = el('section', 'wa-section');
     box.append(el('h3', '', t('sent')));
@@ -62,7 +86,7 @@ MiniOffice.extension((ext) => {
     ext.view.setBadge(state && ['offline', 'replaced'].includes(state.status) ? '!' : '');
     if (!body?.isConnected || !state) return;
     const page = el('div', 'wa-page');
-    page.append(el('p', 'wa-intro', t('intro')), linkSection(), el('p', 'hint', t('warning')), sentSection());
+    page.append(el('p', 'wa-intro', t('intro')), linkSection(), el('p', 'hint', t('warning')), bridgeSection(), sentSection());
     body.replaceChildren(page);
   }
 

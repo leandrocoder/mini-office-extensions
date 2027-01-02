@@ -14,6 +14,7 @@ CREATE TABLE IF NOT EXISTS messages (
   type TEXT NOT NULL, text TEXT NOT NULL, live INTEGER NOT NULL, raw BLOB,
   UNIQUE (chat, id)
 );
+CREATE TABLE IF NOT EXISTS sent (id TEXT PRIMARY KEY);
 CREATE INDEX IF NOT EXISTS messages_chat ON messages (chat, at);
 CREATE INDEX IF NOT EXISTS messages_id ON messages (id);
 `;
@@ -142,6 +143,18 @@ function openStore(file) {
     return { messages: page.map((m) => ({ ...publicChat({ jid: m.chat }), ...publicMessage(m) })), next: page.length ? page[page.length - 1].seq : after, more: rows.length > limit };
   }
 
+  // What the user wrote in groups, in the order it arrived. What the employees sent goes out with the
+  // user's number too: those are in "sent", written down before they go.
+  const sent = (id) => void q('INSERT OR IGNORE INTO sent VALUES (?)').run(id);
+  const isSent = (id) => !!q('SELECT 1 FROM sent WHERE id = ?').get(id);
+  const head = () => q('SELECT MAX(seq) AS seq FROM messages').get().seq || 0;
+  function orders({ after = 0, limit = 100 } = {}) {
+    const rows = q("SELECT * FROM messages WHERE live = 1 AND mine = 1 AND seq > ? AND chat LIKE '%@g.us' AND id NOT IN (SELECT id FROM sent) ORDER BY seq LIMIT ?").all(after, limit + 1);
+    const page = rows.slice(0, limit);
+    return { messages: page.map((m) => ({ chat: m.chat, name: nameOf(m.chat), id: m.id, type: m.type, text: m.text, at: m.at })), next: page.length ? page[page.length - 1].seq : after, more: rows.length > limit };
+  }
+  const groups = () => q("SELECT jid FROM people WHERE jid LIKE '%@g.us' UNION SELECT jid FROM chats WHERE jid LIKE '%@g.us'").all().map(({ jid }) => ({ chat: jid, name: nameOf(jid) }));
+
   // People and groups by name or number, ignoring case and accents.
   function search(query, limit = 10) {
     const text = fold(query).trim();
@@ -165,10 +178,10 @@ function openStore(file) {
 
   const getMeta = (key) => q('SELECT value FROM meta WHERE key = ?').get(key)?.value ?? null;
   const setMeta = (key, value) => q('INSERT INTO meta VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value').run(key, value);
-  const clear = () => db.exec('DELETE FROM messages; DELETE FROM chats; DELETE FROM people; DELETE FROM lids; DELETE FROM meta; VACUUM;');
+  const clear = () => db.exec('DELETE FROM messages; DELETE FROM chats; DELETE FROM people; DELETE FROM lids; DELETE FROM sent; DELETE FROM meta; VACUUM;');
   const has = (jid) => !!q('SELECT 1 FROM chats WHERE jid = ? UNION SELECT 1 FROM people WHERE jid = ?').get(canon(jid), canon(jid));
 
-  return { batch, canon, link, contact, chat, message, edit, remove, removeChat, nameOf, chats, messages, fresh, search, raw, has, getMeta, setMeta, clear, close: () => db.close() };
+  return { batch, canon, link, contact, chat, message, edit, remove, removeChat, nameOf, chats, messages, fresh, sent, isSent, head, orders, groups, search, raw, has, getMeta, setMeta, clear, close: () => db.close() };
 }
 
 module.exports = { openStore, phoneOf, isGroup };
